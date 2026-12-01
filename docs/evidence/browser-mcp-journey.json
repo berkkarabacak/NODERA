@@ -1,0 +1,34 @@
+{
+  "protocolVersion": "2025-11-25",
+  "projectId": "f3574137-4f04-4495-82cc-8edcf32f6c28",
+  "root": {
+    "id": "9d3cd5cf-0093-49f8-b644-2ede59fda2b7",
+    "key": "APP-1",
+    "creator": "Mira Chen"
+  },
+  "child": {
+    "id": "b275d4e6-584b-473e-b74a-72b721589f37",
+    "key": "APP-2",
+    "parentId": "9d3cd5cf-0093-49f8-b644-2ede59fda2b7",
+    "parentKey": "APP-1",
+    "creator": "External planner"
+  },
+  "restart": {
+    "before": {
+      "identity": 3816,
+      "api": 16440,
+      "worker": 14632,
+      "web": 9492
+    },
+    "after": {
+      "restarted": true,
+      "apiPid": 7324,
+      "workerPid": 14672
+    }
+  },
+  "viewerMutation": {
+    "status": 403,
+    "code": "FORBIDDEN"
+  },
+  "videoTest": "M1.06: human root, authenticated MCP child, and durable restart acceptance"
+}

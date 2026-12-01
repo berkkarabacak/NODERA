@@ -1,0 +1,12 @@
+node_modules/
+.next/
+dist/
+.env
+.env.local
+artifacts/
+coverage/
+playwright-report/
+test-results/
+Nodera-Backend-Handover/
+.local/
+*.tsbuildinfo

@@ -1,0 +1,311 @@
+import { randomUUID } from "node:crypto";
+import {
+  createProjectSchema,
+  addMemberSchema,
+  type ProjectDto,
+} from "@nodera/contracts";
+import type { Prisma, PrismaClient } from "@nodera/db";
+import { DomainError } from "./errors.js";
+import { requireAdmin, requireRead, type Actor } from "./access.js";
+
+export class ProjectService {
+  constructor(private readonly db: PrismaClient) {}
+
+  async listWorkspaces(actor: Actor) {
+    const memberships = await this.db.membership.findMany({
+      where: { principalId: actor.id, projectId: null, role: "owner" },
+      include: { workspace: true },
+    });
+    return memberships.map((membership) => ({
+      id: membership.workspace.id,
+      name: membership.workspace.name,
+      role: membership.role,
+    }));
+  }
+
+  async listProjects(actor: Actor): Promise<ProjectDto[]> {
+    const memberships = await this.db.membership.findMany({
+      where: { principalId: actor.id },
+    });
+    const workspaceIds = memberships
+      .filter((m) => m.projectId === null && m.role === "owner")
+      .map((m) => m.workspaceId);
+    const projectIds = memberships.flatMap((m) =>
+      m.projectId ? [m.projectId] : [],
+    );
+    const projects = await this.db.project.findMany({
+      where: {
+        archivedAt: null,
+        OR: [{ id: { in: projectIds } }, { workspaceId: { in: workspaceIds } }],
+      },
+      orderBy: { name: "asc" },
+    });
+    const visible: ProjectDto[] = [];
+    for (const project of projects) {
+      try {
+        const access = await requireRead(this.db, actor, project.id);
+        visible.push(
+          this.dto(project, access.role, access.canWrite, access.canAdminister),
+        );
+      } catch (error) {
+        if (!(error instanceof DomainError && error.code === "NOT_FOUND"))
+          throw error;
+      }
+    }
+    return visible;
+  }
+
+  async createProject(actor: Actor, workspaceId: string, input: unknown) {
+    const parsed = createProjectSchema.safeParse(input);
+    if (!parsed.success)
+      throw DomainError.validation(
+        "Enter a project name and an uppercase key of 2–10 characters.",
+      );
+    if (actor.kind !== "human")
+      throw DomainError.forbidden(
+        "Only a workspace owner can create a project.",
+      );
+    const owner = await this.db.membership.findFirst({
+      where: {
+        principalId: actor.id,
+        workspaceId,
+        projectId: null,
+        role: "owner",
+      },
+    });
+    if (!owner) throw DomainError.notFound();
+
+    return this.db.$transaction(async (tx) => {
+      const duplicate = await tx.project.findUnique({
+        where: { workspaceId_key: { workspaceId, key: parsed.data.key } },
+      });
+      if (duplicate)
+        throw DomainError.conflict(
+          "IDEMPOTENCY_CONFLICT",
+          "That project key is already in use in this workspace.",
+        );
+      const project = await tx.project.create({
+        data: {
+          workspaceId,
+          name: parsed.data.name,
+          key: parsed.data.key,
+          nextEventSequence: 2,
+        },
+      });
+      const workflow = await tx.workflow.create({
+        data: {
+          projectId: project.id,
+          name: "Default workflow",
+          isDefault: true,
+        },
+      });
+      const statuses = new Map<string, string>();
+      for (const [index, definition] of (
+        [
+          ["To do", "todo"],
+          ["In progress", "active"],
+          ["In review", "review"],
+          ["Done", "done"],
+        ] as const
+      ).entries()) {
+        const status = await tx.workflowStatus.create({
+          data: {
+            workflowId: workflow.id,
+            name: definition[0],
+            category: definition[1],
+            position: index,
+          },
+        });
+        statuses.set(definition[1], status.id);
+      }
+      for (const [from, to] of [
+        ["todo", "active"],
+        ["active", "review"],
+        ["review", "active"],
+        ["review", "done"],
+        ["done", "todo"],
+      ] as const) {
+        await tx.transition.create({
+          data: {
+            workflowId: workflow.id,
+            fromStatusId: statuses.get(from)!,
+            toStatusId: statuses.get(to)!,
+          },
+        });
+      }
+      const correlationId = randomUUID();
+      await tx.auditEvent.create({
+        data: {
+          projectId: project.id,
+          sequence: 1,
+          actorId: actor.id,
+          operation: "create_project",
+          correlationId,
+          data: { name: project.name, key: project.key },
+        },
+      });
+      return {
+        data: this.dto(project, "owner", true, true),
+        correlationId,
+      };
+    });
+  }
+
+  async renameProject(actor: Actor, projectId: string, nameInput: unknown) {
+    await requireAdmin(this.db, actor, projectId);
+    const parsed = createProjectSchema.shape.name.safeParse(nameInput);
+    if (!parsed.success)
+      throw DomainError.validation(
+        "Project name must contain 1–120 characters.",
+      );
+    const project = await this.db.$transaction(async (tx) => {
+      const previous = await tx.project.findUniqueOrThrow({
+        where: { id: projectId },
+      });
+      const updated = await tx.project.update({
+        where: { id: projectId },
+        data: { name: parsed.data },
+      });
+      await this.recordEvent(tx, actor, projectId, "rename_project", {
+        before: { name: previous.name },
+        after: { name: updated.name },
+      });
+      return updated;
+    });
+    const access = await requireRead(this.db, actor, projectId);
+    return this.dto(
+      project,
+      access.role,
+      access.canWrite,
+      access.canAdminister,
+    );
+  }
+
+  async addMember(actor: Actor, projectId: string, input: unknown) {
+    await requireAdmin(this.db, actor, projectId);
+    const parsed = addMemberSchema.safeParse(input);
+    if (!parsed.success)
+      throw DomainError.validation(
+        "Choose a valid principal, role, and scopes.",
+      );
+    const project = await this.db.project.findUniqueOrThrow({
+      where: { id: projectId },
+    });
+    const principal = await this.db.principal.findUnique({
+      where: { id: parsed.data.principalId },
+    });
+    if (!principal)
+      throw DomainError.validation("The selected principal does not exist.");
+    if ((principal.kind === "agent") !== (parsed.data.role === "agent")) {
+      throw DomainError.validation(
+        "Agent and human membership roles must match the principal kind.",
+      );
+    }
+    const membership = await this.db.$transaction(async (tx) => {
+      const saved = await tx.membership.upsert({
+        where: {
+          projectId_principalId: { projectId, principalId: principal.id },
+        },
+        update: { role: parsed.data.role, scopes: parsed.data.scopes },
+        create: {
+          projectId,
+          workspaceId: project.workspaceId,
+          principalId: principal.id,
+          role: parsed.data.role,
+          scopes: parsed.data.scopes,
+        },
+      });
+      await this.recordEvent(tx, actor, projectId, "enroll_member", {
+        principalId: principal.id,
+        role: saved.role,
+        scopes: saved.scopes,
+      });
+      return saved;
+    });
+    return {
+      id: membership.id,
+      projectId,
+      principalId: principal.id,
+      role: membership.role,
+      scopes: membership.scopes,
+    };
+  }
+
+  async overview(actor: Actor, projectId: string) {
+    const access = await requireRead(this.db, actor, projectId);
+    const project = await this.db.project.findUniqueOrThrow({
+      where: { id: projectId },
+    });
+    const [itemCount, rootCount, recentChanges] = await Promise.all([
+      this.db.workItem.count({ where: { projectId, archivedAt: null } }),
+      this.db.workItem.count({
+        where: { projectId, parentId: null, archivedAt: null },
+      }),
+      this.db.auditEvent.findMany({
+        where: { projectId },
+        orderBy: { sequence: "desc" },
+        take: 5,
+        select: {
+          sequence: true,
+          operation: true,
+          itemId: true,
+          createdAt: true,
+        },
+      }),
+    ]);
+    return {
+      project: this.dto(
+        project,
+        access.role,
+        access.canWrite,
+        access.canAdminister,
+      ),
+      counts: { items: itemCount, roots: rootCount, pendingReviews: 0 },
+      recentChanges: recentChanges.map((event) => ({
+        ...event,
+        sequence: event.sequence.toString(),
+      })),
+      nextCursor: null,
+    };
+  }
+
+  private async recordEvent(
+    tx: Prisma.TransactionClient,
+    actor: Actor,
+    projectId: string,
+    operation: string,
+    data: Record<string, unknown>,
+  ) {
+    const [event] = await tx.$queryRaw<Array<{ sequence: bigint }>>`
+      UPDATE project SET next_event_sequence = next_event_sequence + 1
+      WHERE id = ${projectId}::uuid
+      RETURNING next_event_sequence - 1 AS sequence`;
+    await tx.auditEvent.create({
+      data: {
+        projectId,
+        sequence: event.sequence,
+        actorId: actor.id,
+        operation,
+        correlationId: randomUUID(),
+        data: data as Prisma.InputJsonValue,
+      },
+    });
+  }
+
+  private dto(
+    project: any,
+    role: string,
+    canWrite: boolean,
+    canAdminister: boolean,
+  ): ProjectDto {
+    return {
+      id: project.id,
+      workspaceId: project.workspaceId,
+      name: project.name,
+      key: project.key,
+      timeZone: project.timeZone,
+      role,
+      permissions: { canWrite, canAdminister },
+    };
+  }
+}

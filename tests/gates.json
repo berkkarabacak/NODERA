@@ -1,0 +1,16 @@
+{
+  "M0": {
+    "unit": ["tests/unit/config.spec.ts", "tests/unit/contracts.spec.ts"],
+    "integration": ["tests/integration/m0.spec.ts"],
+    "e2e": ["tests/e2e/m0.spec.ts"]
+  },
+  "M1": {
+    "unit": ["tests/unit/config.spec.ts", "tests/unit/contracts.spec.ts"],
+    "integration": [
+      "tests/integration/m0.spec.ts",
+      "tests/integration/m1.spec.ts",
+      "tests/integration/mcp.spec.ts"
+    ],
+    "e2e": ["tests/e2e/m0.spec.ts", "tests/e2e/m1.spec.ts"]
+  }
+}

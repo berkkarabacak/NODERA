@@ -1,0 +1,41 @@
+name: nodera
+services:
+  db:
+    image: postgres:17.12@sha256:97fb53376be3e4fb1a8a61421daa69dcc3bf2fa39bda3259f5245f9a455af1a9
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: nodera_dev_password
+      POSTGRES_DB: nodera
+    ports:
+      - "127.0.0.1:55432:5432"
+    volumes:
+      - nodera_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d nodera"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+  identity:
+    build:
+      context: .
+      dockerfile: apps/identity/Dockerfile
+    command: ["node", "apps/identity/dist/main.js"]
+    environment:
+      NODE_ENV: development
+      OIDC_ISSUER: http://127.0.0.1:4010
+      WEB_CLIENT_SECRET: dev-web-secret
+    ports:
+      - "127.0.0.1:4010:4010"
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:4010/health/live').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))",
+        ]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+volumes:
+  nodera_pgdata:
