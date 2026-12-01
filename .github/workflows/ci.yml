@@ -67,7 +67,7 @@ jobs:
       - name: Follow the documented clean Compose startup
         run: |
           cp .env.example .env
-          docker compose up -d --build db identity
+          docker compose up -d --build --wait db identity
           pnpm db:migrate
           pnpm db:seed
           node scripts/compose-smoke.mjs

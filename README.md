@@ -19,13 +19,14 @@ npm install --global pnpm@10.24.0
 cp .env.example .env
 pnpm install --frozen-lockfile
 # Start the maintained local OIDC app and PostgreSQL with Compose:
-docker compose up -d --build db identity
+# --wait holds until both service health checks pass, before migrating.
+docker compose up -d --build --wait db identity
 pnpm db:migrate
 pnpm db:seed
 pnpm dev
 ```
 
-Use a fresh, isolated Compose project for a clean verification: `COMPOSE_PROJECT_NAME=nodera_clean docker compose up -d --build db identity`. Keep that variable set for subsequent Compose commands and finish with `COMPOSE_PROJECT_NAME=nodera_clean docker compose down -v`.
+Use a fresh, isolated Compose project for a clean verification: `COMPOSE_PROJECT_NAME=nodera_clean docker compose up -d --build --wait db identity`. Keep that variable set for subsequent Compose commands and finish with `COMPOSE_PROJECT_NAME=nodera_clean docker compose down -v`.
 
 Open `http://127.0.0.1:3000/projects`. The local issuer offers synthetic Mira (owner), Vera (viewer), Olivia (outsider), and Blake (other tenant) identities. API liveness/readiness is at `http://127.0.0.1:3001/health/live` and `/health/ready`; MCP is at `http://127.0.0.1:3001/mcp`.
 

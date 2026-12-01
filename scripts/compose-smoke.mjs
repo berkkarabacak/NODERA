@@ -212,7 +212,7 @@ try {
     composeProject,
     documentedCommands: [
       "cp .env.example .env",
-      "docker compose up -d --build db identity",
+      "docker compose up -d --build --wait db identity",
       "pnpm db:migrate",
       "pnpm db:seed",
       "pnpm dev",

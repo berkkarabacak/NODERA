@@ -48,7 +48,7 @@ Establish these repository scripts during M0/M1. Names below are the acceptance 
 | Command | Required effect |
 |---|---|
 | `pnpm install --frozen-lockfile` | Reproduce dependencies using pinned package-manager, runtime and lockfile. Initial bootstrap creates the lockfile once. |
-| `docker compose up -d db identity` | Start the local PostgreSQL instance and a maintained OIDC issuer configured with documented local-only realm/clients. Bind development endpoints to loopback by default. |
+| `docker compose up -d --wait db identity` | Start the local PostgreSQL instance and a maintained OIDC issuer configured with documented local-only realm/clients. Wait for both service health checks before migrating. Bind development endpoints to loopback by default. |
 | `pnpm db:migrate` / `pnpm db:seed` | Apply committed migrations to the configured local database. Idempotently create demo tenants and fixtures. Production bootstrap has a separate admin path. |
 | `pnpm dev` | Start web, API and worker with stable local URLs logged once. A human can sign in and a registered test agent can obtain a token for `/mcp`. |
 | `pnpm check` | Format/lint checks, TypeScript typecheck and fast unit tests. Return nonzero on failure. |

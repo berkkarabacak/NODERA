@@ -49,6 +49,8 @@ The final M1 journey again restarted API and worker and displayed human parent `
 
 The first Compose job reached the corrected startup path: migrations, seed, external-issuer reuse, worker startup, and real browser sign-in all succeeded. It then failed when a single final health re-read returned `fetch failed`. The final observation now has a bounded retry, and the smoke script prints the same sanitized summary that it uploads.
 
+A later clean run, [46756290587](https://github.com/berkkarabacak/NODERA/actions/runs/46756290587), exposed a separate startup race: detached Compose startup returned while PostgreSQL was still initializing, and `pnpm db:migrate` failed with Prisma `P1001`. The ordinary gates job passed. The documented Compose startup, smoke-evidence command list, and local service bootstrap now use `--wait` to hold for the existing PostgreSQL and OIDC health checks before migration. The smoke script retains its independent health assertions and real browser/API/worker checks.
+
 The repeated clean run on commit `dd1c20f` passed in [CI run 46739495736](https://github.com/berkkarabacak/NODERA/actions/runs/46739495736), including both the Compose job and the ordinary gates job. From a fresh checkout, the job copied `.env.example` to `.env`, used isolated Compose project `nodera_compose_46739495736_1`, built and started `db` and `identity`, applied migrations, seeded, and launched the app with `pnpm dev`.
 
 Observed Compose results:
