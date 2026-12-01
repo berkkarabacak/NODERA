@@ -9,6 +9,7 @@ export const ERROR_CODES = [
   "IDEMPOTENCY_CONFLICT",
   "TREE_CYCLE",
   "CURSOR_EXPIRED",
+  "ARCHIVE_STATE_CONFLICT",
 ] as const;
 
 export type ErrorCode = (typeof ERROR_CODES)[number];
@@ -53,6 +54,41 @@ export const moveItemSchema = z.object({
 
 export type MoveItemInput = z.infer<typeof moveItemSchema>;
 
+const reasonSchema = z.string().trim().min(1).max(2000);
+
+export const promoteChildrenSchema = z.object({
+  projectId: idSchema,
+  groupId: idSchema,
+  expectedVersion: z.number().int().positive(),
+  reason: reasonSchema.default("Promote children"),
+  idempotencyKey: idempotencyKeySchema,
+});
+
+export const archivePreviewSchema = z.object({
+  projectId: idSchema,
+  itemId: idSchema,
+});
+
+export const archiveItemsSchema = archivePreviewSchema.extend({
+  expectedVersion: z.number().int().positive(),
+  reason: reasonSchema,
+  idempotencyKey: idempotencyKeySchema,
+});
+
+export const restoreItemsSchema = z.object({
+  projectId: idSchema,
+  batchId: idSchema,
+  destinationParentId: idSchema.nullable().optional(),
+  reason: reasonSchema,
+  idempotencyKey: idempotencyKeySchema,
+});
+
+export const projectArchiveSchema = z.object({
+  projectId: idSchema,
+  reason: reasonSchema,
+  idempotencyKey: idempotencyKeySchema,
+});
+
 export const getItemSchema = z.object({
   projectId: idSchema,
   itemId: idSchema,
@@ -69,13 +105,18 @@ export const getSubtreeSchema = z.object({
 export const addMemberSchema = z.object({
   principalId: idSchema,
   role: z.enum(["admin", "member", "viewer", "agent"]),
-  scopes: z.array(z.enum(["work:read", "work:write"])).default(["work:read"]),
+  scopes: z
+    .array(z.enum(["work:read", "work:write", "work:restructure"]))
+    .default(["work:read"]),
 });
 
 export type CreateProjectInput = z.infer<typeof createProjectSchema>;
 export type CreateItemInput = z.infer<typeof createItemSchema>;
 export type UpdateItemInput = z.infer<typeof updateItemSchema>;
 export type GetSubtreeInput = z.infer<typeof getSubtreeSchema>;
+export type PromoteChildrenInput = z.infer<typeof promoteChildrenSchema>;
+export type ArchiveItemsInput = z.infer<typeof archiveItemsSchema>;
+export type RestoreItemsInput = z.infer<typeof restoreItemsSchema>;
 
 export interface ProjectDto {
   id: string;
@@ -83,6 +124,7 @@ export interface ProjectDto {
   name: string;
   key: string;
   timeZone: string;
+  archivedAt: string | null;
   role: string;
   permissions: { canWrite: boolean; canAdminister: boolean };
 }
@@ -101,6 +143,7 @@ export interface WorkItemDto {
   status: string;
   statusCategory: string;
   version: number;
+  archivedAt: string | null;
   hasChildren: boolean;
   createdBy: { id: string; displayName: string; kind: string };
   updatedBy: { id: string; displayName: string; kind: string };

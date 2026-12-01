@@ -5,9 +5,13 @@ import {
   timingSafeEqual,
 } from "node:crypto";
 import {
+  archiveItemsSchema,
+  archivePreviewSchema,
   createItemSchema,
   getSubtreeSchema,
   moveItemSchema,
+  promoteChildrenSchema,
+  restoreItemsSchema,
   updateItemSchema,
   validateUtf8DescriptionSize,
   type GetSubtreeInput,
@@ -15,7 +19,13 @@ import {
 } from "@nodera/contracts";
 import { Prisma, type PrismaClient } from "@nodera/db";
 import { DomainError } from "./errors.js";
-import { requireRead, requireWrite, type Actor } from "./access.js";
+import {
+  requireAdmin,
+  requireRead,
+  requireRestructure,
+  requireWrite,
+  type Actor,
+} from "./access.js";
 
 type Db = PrismaClient | Prisma.TransactionClient;
 type ItemRecord = any;
@@ -23,6 +33,12 @@ interface CommandResult {
   data: WorkItemDto;
   affectedParents?: WorkItemDto[];
   correlationId: string;
+}
+interface ArchiveCommandResult extends CommandResult {
+  batchId: string;
+  archivedItemIds?: string[];
+  promotedItemIds?: string[];
+  restoredItemIds?: string[];
 }
 interface SubtreeCursor {
   v: 2;
@@ -172,6 +188,11 @@ export class WorkItemService {
         commandFingerprint,
       );
       if (replay) return replay;
+      const project = await tx.project.findUniqueOrThrow({
+        where: { id: command.projectId },
+      });
+      if (project.archivedAt)
+        throw DomainError.forbidden("The project is archived and read-only.");
       const current = await tx.workItem.findFirst({
         where: {
           id: command.itemId,
@@ -197,9 +218,6 @@ export class WorkItemService {
           version: { increment: 1 },
           updatedById: actor.id,
         },
-      });
-      const project = await tx.project.findUniqueOrThrow({
-        where: { id: command.projectId },
       });
       const correlationId = randomUUID();
       const sequence = await this.nextEvent(tx, project.id);
@@ -427,12 +445,549 @@ export class WorkItemService {
     });
   }
 
+  async promoteChildren(actor: Actor, input: unknown) {
+    const parsed = promoteChildrenSchema.safeParse(input);
+    if (!parsed.success)
+      throw DomainError.validation(
+        "Provide a group, its current version, and an idempotency key.",
+      );
+    const command = parsed.data;
+    const commandFingerprint = fingerprint(command);
+    return this.db.$transaction(async (tx) => {
+      await this.lockProject(tx, command.projectId);
+      await requireRestructure(tx, actor, command.projectId);
+      const replay = await this.replay<ArchiveCommandResult>(
+        tx,
+        actor,
+        command.projectId,
+        "promote_children",
+        command.idempotencyKey,
+        commandFingerprint,
+      );
+      if (replay) return replay;
+      const project = await tx.project.findUniqueOrThrow({
+        where: { id: command.projectId },
+      });
+      if (project.archivedAt)
+        throw DomainError.forbidden("The project is archived and read-only.");
+      const records = await tx.workItem.findMany({
+        where: { projectId: project.id, archivedAt: null },
+        orderBy: [{ sortOrder: "asc" }, { id: "asc" }],
+      });
+      const group = records.find((item) => item.id === command.groupId);
+      if (!group) throw DomainError.notFound();
+      if (group.version !== command.expectedVersion)
+        throw DomainError.conflict(
+          "VERSION_CONFLICT",
+          "This group changed after you loaded it. Reload before removing the grouping level.",
+          { currentVersion: group.version },
+        );
+      const children = records.filter((item) => item.parentId === group.id);
+      if (children.length === 0)
+        throw DomainError.validation(
+          "A grouping level must have active children before it can be removed.",
+          { reasonCode: "EMPTY_GROUP" },
+        );
+
+      // M5 installs active review/lease fencing here. Neither record family
+      // exists in this milestone, so there is no execution state to simulate.
+      const siblings = records.filter(
+        (item) => item.parentId === group.parentId,
+      );
+      const groupIndex = siblings.findIndex((item) => item.id === group.id);
+      const reordered = [
+        ...siblings.slice(0, groupIndex),
+        ...children,
+        ...siblings.slice(groupIndex + 1),
+      ];
+      const correlationId = randomUUID();
+      const batch = await tx.archiveBatch.create({
+        data: {
+          projectId: project.id,
+          rootItemId: group.id,
+          kind: "promotion",
+          reason: command.reason,
+          actorId: actor.id,
+          correlationId,
+        },
+      });
+      await tx.archiveBatchItem.create({
+        data: {
+          batchId: batch.id,
+          projectId: project.id,
+          itemId: group.id,
+          wasArchived: false,
+          originalParentId: group.parentId,
+          originalSortOrder: group.sortOrder,
+        },
+      });
+      const childIds = new Set(children.map((item) => item.id));
+      for (const [index, sibling] of reordered.entries()) {
+        const sortOrder = (index + 1) * 100;
+        if (childIds.has(sibling.id)) {
+          await tx.workItem.update({
+            where: { id: sibling.id },
+            data: {
+              parentId: group.parentId,
+              sortOrder,
+              version: { increment: 1 },
+              updatedById: actor.id,
+            },
+          });
+        } else if (sibling.sortOrder !== sortOrder) {
+          await tx.workItem.update({
+            where: { id: sibling.id },
+            data: { sortOrder },
+          });
+        }
+      }
+      await tx.workItem.update({
+        where: { id: group.id },
+        data: {
+          archivedAt: batch.createdAt,
+          version: { increment: 1 },
+          updatedById: actor.id,
+        },
+      });
+      const affectedParents = group.parentId
+        ? await this.mapItems(tx, project.key, [
+            await this.record(tx, project.id, group.parentId),
+          ])
+        : [];
+      const sequence = await this.nextEvent(tx, project.id);
+      await tx.auditEvent.create({
+        data: {
+          projectId: project.id,
+          sequence,
+          actorId: actor.id,
+          operation: "promote_children",
+          itemId: group.id,
+          correlationId,
+          data: {
+            batchId: batch.id,
+            reason: command.reason,
+            before: {
+              parentId: group.parentId,
+              sortOrder: group.sortOrder,
+              version: group.version,
+              childIds: children.map((item) => item.id),
+            },
+            after: {
+              archivedAt: batch.createdAt.toISOString(),
+              version: group.version + 1,
+              siblingIds: reordered.map((item) => item.id),
+            },
+          },
+        },
+      });
+      const result: ArchiveCommandResult = {
+        data: (
+          await this.mapItems(tx, project.key, [
+            await this.record(tx, project.id, group.id, true),
+          ])
+        )[0],
+        affectedParents,
+        batchId: batch.id,
+        promotedItemIds: children.map((item) => item.id),
+        correlationId,
+      };
+      await tx.commandReceipt.create({
+        data: {
+          projectId: project.id,
+          principalId: actor.id,
+          command: "promote_children",
+          key: command.idempotencyKey,
+          fingerprint: commandFingerprint,
+          result: result as unknown as Prisma.InputJsonValue,
+          correlationId,
+        },
+      });
+      return result;
+    });
+  }
+
+  async previewArchive(actor: Actor, input: unknown) {
+    const parsed = archivePreviewSchema.safeParse(input);
+    if (!parsed.success)
+      throw DomainError.validation("Provide a valid subtree root.");
+    const query = parsed.data;
+    return this.db.$transaction(async (tx) => {
+      await this.lockProject(tx, query.projectId);
+      await requireAdmin(tx, actor, query.projectId);
+      const project = await tx.project.findUniqueOrThrow({
+        where: { id: query.projectId },
+      });
+      if (project.archivedAt)
+        throw DomainError.forbidden("The project is archived and read-only.");
+      const records = await this.collectSubtree(
+        tx,
+        query.projectId,
+        query.itemId,
+      );
+      const root = records.find((item) => item.id === query.itemId);
+      if (!root || root.archivedAt) throw DomainError.notFound();
+      const activeItems = records.filter((item) => !item.archivedAt).length;
+      const previouslyArchivedItems = records.length - activeItems;
+      return {
+        itemId: root.id,
+        expectedVersion: root.version,
+        counts: {
+          activeItems,
+          previouslyArchivedItems,
+          totalItems: records.length,
+          activeAssignments: 0,
+          activeLeases: 0,
+          pendingReviews: 0,
+          externalBlockingEdges: 0,
+        },
+        boundaryEdges: [],
+        canArchive: true,
+      };
+    });
+  }
+
+  async archiveItems(actor: Actor, input: unknown) {
+    const parsed = archiveItemsSchema.safeParse(input);
+    if (!parsed.success)
+      throw DomainError.validation(
+        "Provide a subtree root, current version, reason, and idempotency key.",
+      );
+    const command = parsed.data;
+    const commandFingerprint = fingerprint(command);
+    return this.db.$transaction(async (tx) => {
+      await this.lockProject(tx, command.projectId);
+      await requireAdmin(tx, actor, command.projectId);
+      const replay = await this.replay<ArchiveCommandResult>(
+        tx,
+        actor,
+        command.projectId,
+        "archive_items",
+        command.idempotencyKey,
+        commandFingerprint,
+      );
+      if (replay) return replay;
+      const project = await tx.project.findUniqueOrThrow({
+        where: { id: command.projectId },
+      });
+      if (project.archivedAt)
+        throw DomainError.forbidden("The project is archived and read-only.");
+      const records = await this.collectSubtree(
+        tx,
+        command.projectId,
+        command.itemId,
+      );
+      const root = records.find((item) => item.id === command.itemId);
+      if (!root || root.archivedAt) throw DomainError.notFound();
+      if (root.version !== command.expectedVersion)
+        throw DomainError.conflict(
+          "VERSION_CONFLICT",
+          "This subtree changed after the archive preview. Reload the preview before archiving.",
+          { currentVersion: root.version },
+        );
+
+      // M3 adds real dependency-boundary checks and M5 adds execution fencing
+      // inside this transaction. The current schema contains neither family.
+      const activeIds = records
+        .filter((item) => !item.archivedAt)
+        .map((item) => item.id);
+      const previouslyArchivedIds = records
+        .filter((item) => item.archivedAt)
+        .map((item) => item.id);
+      const correlationId = randomUUID();
+      const batch = await tx.archiveBatch.create({
+        data: {
+          projectId: project.id,
+          rootItemId: root.id,
+          kind: "subtree",
+          reason: command.reason,
+          actorId: actor.id,
+          correlationId,
+        },
+      });
+      await tx.archiveBatchItem.createMany({
+        data: records.map((item) => ({
+          batchId: batch.id,
+          projectId: project.id,
+          itemId: item.id,
+          wasArchived: item.archivedAt !== null,
+          originalParentId: item.parentId,
+          originalSortOrder: item.sortOrder,
+        })),
+      });
+      await tx.workItem.updateMany({
+        where: { projectId: project.id, id: { in: activeIds } },
+        data: {
+          archivedAt: batch.createdAt,
+          version: { increment: 1 },
+          updatedById: actor.id,
+        },
+      });
+      const affectedParents = root.parentId
+        ? await this.mapItems(tx, project.key, [
+            await this.record(tx, project.id, root.parentId),
+          ])
+        : [];
+      const sequence = await this.nextEvent(tx, project.id);
+      await tx.auditEvent.create({
+        data: {
+          projectId: project.id,
+          sequence,
+          actorId: actor.id,
+          operation: "archive_items",
+          itemId: root.id,
+          correlationId,
+          data: {
+            batchId: batch.id,
+            reason: command.reason,
+            before: { activeItemIds: activeIds },
+            after: {
+              archivedItemIds: activeIds,
+              archivedAt: batch.createdAt.toISOString(),
+            },
+            previouslyArchivedItemIds: previouslyArchivedIds,
+          },
+        },
+      });
+      const result: ArchiveCommandResult = {
+        data: (
+          await this.mapItems(tx, project.key, [
+            await this.record(tx, project.id, root.id, true),
+          ])
+        )[0],
+        affectedParents,
+        batchId: batch.id,
+        archivedItemIds: activeIds,
+        correlationId,
+      };
+      await tx.commandReceipt.create({
+        data: {
+          projectId: project.id,
+          principalId: actor.id,
+          command: "archive_items",
+          key: command.idempotencyKey,
+          fingerprint: commandFingerprint,
+          result: result as unknown as Prisma.InputJsonValue,
+          correlationId,
+        },
+      });
+      return result;
+    });
+  }
+
+  async restoreItems(actor: Actor, input: unknown) {
+    const parsed = restoreItemsSchema.safeParse(input);
+    if (!parsed.success)
+      throw DomainError.validation(
+        "Provide an archive batch, reason, and idempotency key. Use destinationParentId: null to explicitly select project root.",
+      );
+    const command = parsed.data;
+    const commandFingerprint = fingerprint(command);
+    return this.db.$transaction(async (tx) => {
+      await this.lockProject(tx, command.projectId);
+      await requireAdmin(tx, actor, command.projectId);
+      const replay = await this.replay<ArchiveCommandResult>(
+        tx,
+        actor,
+        command.projectId,
+        "restore_items",
+        command.idempotencyKey,
+        commandFingerprint,
+      );
+      if (replay) return replay;
+      const project = await tx.project.findUniqueOrThrow({
+        where: { id: command.projectId },
+      });
+      if (project.archivedAt)
+        throw DomainError.forbidden("The project is archived and read-only.");
+      const batch = await tx.archiveBatch.findFirst({
+        where: { id: command.batchId, projectId: project.id },
+      });
+      if (!batch) throw DomainError.notFound();
+      if (batch.restoredAt)
+        throw DomainError.conflict(
+          "ARCHIVE_STATE_CONFLICT",
+          "This archive batch has already been restored.",
+          { batchId: batch.id, restoredAt: batch.restoredAt.toISOString() },
+        );
+      const entries = await tx.archiveBatchItem.findMany({
+        where: { batchId: batch.id, projectId: project.id },
+      });
+      const rootEntry = entries.find(
+        (entry) => entry.itemId === batch.rootItemId && !entry.wasArchived,
+      );
+      if (!rootEntry)
+        throw DomainError.conflict(
+          "ARCHIVE_STATE_CONFLICT",
+          "The archive batch root is not restorable.",
+          { batchId: batch.id },
+        );
+      const restorableIds = entries
+        .filter((entry) => !entry.wasArchived)
+        .map((entry) => entry.itemId);
+      const currentRecords = await tx.workItem.findMany({
+        where: { projectId: project.id, id: { in: restorableIds } },
+      });
+      if (
+        currentRecords.length !== restorableIds.length ||
+        currentRecords.some((item) => !item.archivedAt)
+      )
+        throw DomainError.conflict(
+          "ARCHIVE_STATE_CONFLICT",
+          "The archive batch no longer matches the current item states. Reload before restoring.",
+          { batchId: batch.id },
+        );
+
+      let destinationParentId: string | null;
+      if (command.destinationParentId === undefined) {
+        const originalParent = rootEntry.originalParentId
+          ? await tx.workItem.findFirst({
+              where: {
+                id: rootEntry.originalParentId,
+                projectId: project.id,
+                archivedAt: null,
+              },
+            })
+          : null;
+        if (rootEntry.originalParentId && !originalParent)
+          throw DomainError.validation(
+            "The original parent is archived. Choose a live destination or explicitly select project root.",
+            {
+              reasonCode: "RESTORE_DESTINATION_REQUIRED",
+              originalParentId: rootEntry.originalParentId,
+            },
+          );
+        destinationParentId = originalParent?.id ?? null;
+      } else {
+        destinationParentId = command.destinationParentId;
+        if (destinationParentId) {
+          const destination = await tx.workItem.findFirst({
+            where: {
+              id: destinationParentId,
+              projectId: project.id,
+              archivedAt: null,
+            },
+          });
+          if (!destination)
+            throw DomainError.notFound(
+              "The restore destination must be a live item in this project.",
+            );
+        }
+      }
+      const maxSort = await tx.workItem.aggregate({
+        where: {
+          projectId: project.id,
+          parentId: destinationParentId,
+          archivedAt: null,
+        },
+        _max: { sortOrder: true },
+      });
+      await tx.workItem.updateMany({
+        where: { projectId: project.id, id: { in: restorableIds } },
+        data: {
+          archivedAt: null,
+          version: { increment: 1 },
+          updatedById: actor.id,
+        },
+      });
+      await tx.workItem.update({
+        where: { id: batch.rootItemId },
+        data: {
+          parentId: destinationParentId,
+          sortOrder: (maxSort._max.sortOrder ?? 0) + 100,
+        },
+      });
+      const correlationId = randomUUID();
+      const [{ restoredAt }] = await tx.$queryRaw<
+        Array<{ restoredAt: Date }>
+      >`SELECT now() AS "restoredAt"`;
+      await tx.archiveBatch.update({
+        where: { id: batch.id },
+        data: {
+          restoredAt,
+          restoredById: actor.id,
+          restoreCorrelationId: correlationId,
+        },
+      });
+      const affectedParents = destinationParentId
+        ? await this.mapItems(tx, project.key, [
+            await this.record(tx, project.id, destinationParentId),
+          ])
+        : [];
+      const sequence = await this.nextEvent(tx, project.id);
+      await tx.auditEvent.create({
+        data: {
+          projectId: project.id,
+          sequence,
+          actorId: actor.id,
+          operation: "restore_items",
+          itemId: batch.rootItemId,
+          correlationId,
+          data: {
+            batchId: batch.id,
+            reason: command.reason,
+            before: { archivedItemIds: restorableIds },
+            after: {
+              restoredItemIds: restorableIds,
+              destinationParentId,
+            },
+          },
+        },
+      });
+      const result: ArchiveCommandResult = {
+        data: (
+          await this.mapItems(tx, project.key, [
+            await this.record(tx, project.id, batch.rootItemId),
+          ])
+        )[0],
+        affectedParents,
+        batchId: batch.id,
+        restoredItemIds: restorableIds,
+        correlationId,
+      };
+      await tx.commandReceipt.create({
+        data: {
+          projectId: project.id,
+          principalId: actor.id,
+          command: "restore_items",
+          key: command.idempotencyKey,
+          fingerprint: commandFingerprint,
+          result: result as unknown as Prisma.InputJsonValue,
+          correlationId,
+        },
+      });
+      return result;
+    });
+  }
+
+  private async collectSubtree(
+    tx: Prisma.TransactionClient,
+    projectId: string,
+    rootItemId: string,
+  ) {
+    const rows = await tx.$queryRaw<Array<{ id: string }>>`
+      WITH RECURSIVE subtree AS (
+        SELECT id FROM work_item
+        WHERE project_id = ${projectId}::uuid AND id = ${rootItemId}::uuid
+        UNION ALL
+        SELECT child.id FROM work_item child
+        JOIN subtree parent ON child.parent_id = parent.id
+        WHERE child.project_id = ${projectId}::uuid
+      )
+      SELECT id FROM subtree`;
+    if (!rows.some((row) => row.id === rootItemId))
+      throw DomainError.notFound();
+    return tx.workItem.findMany({
+      where: { projectId, id: { in: rows.map((row) => row.id) } },
+      orderBy: [{ sortOrder: "asc" }, { id: "asc" }],
+    });
+  }
+
   async getItem(actor: Actor, projectId: string, itemId: string) {
     await requireRead(this.db, actor, projectId);
     const project = await this.db.project.findUniqueOrThrow({
       where: { id: projectId },
     });
-    const item = await this.record(this.db, projectId, itemId);
+    const item = await this.record(this.db, projectId, itemId, true);
     const [mapped] = await this.mapItems(this.db, project.key, [item]);
     return mapped;
   }
@@ -613,7 +1168,7 @@ export class WorkItemService {
     const item = await this.db.workItem.findUnique({
       where: { projectId_number: { projectId, number: Number(match[1]) } },
     });
-    if (!item || item.archivedAt) throw DomainError.notFound();
+    if (!item) throw DomainError.notFound();
     return this.getItem(actor, projectId, item.id);
   }
 
@@ -624,14 +1179,14 @@ export class WorkItemService {
     if (!rows[0]) throw DomainError.notFound();
   }
 
-  private async replay(
+  private async replay<T extends CommandResult = CommandResult>(
     tx: Prisma.TransactionClient,
     actor: Actor,
     projectId: string,
     command: string,
     key: string,
     commandFingerprint: string,
-  ): Promise<CommandResult | null> {
+  ): Promise<T | null> {
     const receipt = await tx.commandReceipt.findUnique({
       where: {
         projectId_principalId_command_key: {
@@ -649,7 +1204,7 @@ export class WorkItemService {
         "This idempotency key was already used with different input.",
       );
     }
-    return receipt.result as unknown as CommandResult;
+    return receipt.result as unknown as T;
   }
 
   private async nextEvent(
@@ -666,9 +1221,14 @@ export class WorkItemService {
     db: Db,
     projectId: string,
     itemId: string,
+    includeArchived = false,
   ): Promise<ItemRecord> {
     const item = await db.workItem.findFirst({
-      where: { id: itemId, projectId, archivedAt: null },
+      where: {
+        id: itemId,
+        projectId,
+        ...(includeArchived ? {} : { archivedAt: null }),
+      },
       include: {
         status: true,
         parent: true,
@@ -717,6 +1277,7 @@ export class WorkItemService {
       status: item.status.name,
       statusCategory: item.status.category,
       version: item.version,
+      archivedAt: item.archivedAt?.toISOString() ?? null,
       hasChildren: item._count.children > 0,
       createdBy: actorDto(item.createdById),
       updatedBy: actorDto(item.updatedById),

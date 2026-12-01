@@ -1,7 +1,8 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import {
   createProjectSchema,
   addMemberSchema,
+  projectArchiveSchema,
   type ProjectDto,
 } from "@nodera/contracts";
 import type { Prisma, PrismaClient } from "@nodera/db";
@@ -231,6 +232,101 @@ export class ProjectService {
     };
   }
 
+  async archiveProject(actor: Actor, input: unknown) {
+    return this.changeProjectArchive(actor, input, true);
+  }
+
+  async restoreProject(actor: Actor, input: unknown) {
+    return this.changeProjectArchive(actor, input, false);
+  }
+
+  private async changeProjectArchive(
+    actor: Actor,
+    input: unknown,
+    archive: boolean,
+  ) {
+    const parsed = projectArchiveSchema.safeParse(input);
+    if (!parsed.success)
+      throw DomainError.validation(
+        "Provide a project, reason, and idempotency key.",
+      );
+    const command = parsed.data;
+    const operation = archive ? "archive_project" : "restore_project";
+    const commandFingerprint = createHash("sha256")
+      .update(JSON.stringify(command))
+      .digest("hex");
+    return this.db.$transaction(async (tx) => {
+      await this.lockProject(tx, command.projectId);
+      const access = await requireAdmin(tx, actor, command.projectId);
+      const replay = await this.replayProjectCommand(
+        tx,
+        actor,
+        command.projectId,
+        operation,
+        command.idempotencyKey,
+        commandFingerprint,
+      );
+      if (replay) return replay;
+      const previous = await tx.project.findUniqueOrThrow({
+        where: { id: command.projectId },
+      });
+      if (archive ? previous.archivedAt !== null : previous.archivedAt === null)
+        throw DomainError.conflict(
+          "ARCHIVE_STATE_CONFLICT",
+          archive
+            ? "This project is already archived."
+            : "This project is not archived.",
+          { projectId: previous.id },
+        );
+      if (archive) {
+        await tx.$executeRaw`
+          UPDATE project SET archived_at = now(), updated_at = now()
+          WHERE id = ${previous.id}::uuid`;
+      } else {
+        await tx.$executeRaw`
+          UPDATE project SET archived_at = NULL, updated_at = now()
+          WHERE id = ${previous.id}::uuid`;
+      }
+      const updated = await tx.project.findUniqueOrThrow({
+        where: { id: previous.id },
+      });
+      const correlationId = randomUUID();
+      await this.recordEvent(
+        tx,
+        actor,
+        previous.id,
+        operation,
+        {
+          reason: command.reason,
+          before: { archivedAt: previous.archivedAt?.toISOString() ?? null },
+          after: { archivedAt: updated.archivedAt?.toISOString() ?? null },
+        },
+        correlationId,
+      );
+      const result = {
+        data: this.dto(
+          updated,
+          access.role,
+          access.canWrite,
+          access.canAdminister,
+        ),
+        correlationId,
+      };
+      await tx.commandReceipt.create({
+        data: {
+          projectId: previous.id,
+          principalId: actor.id,
+          command: operation,
+          key: command.idempotencyKey,
+          fingerprint: commandFingerprint,
+          result: result as unknown as Prisma.InputJsonValue,
+          correlationId,
+        },
+      });
+      return result;
+    });
+  }
+
   async overview(actor: Actor, projectId: string) {
     const access = await requireRead(this.db, actor, projectId);
     const project = await this.db.project.findUniqueOrThrow({
@@ -269,12 +365,50 @@ export class ProjectService {
     };
   }
 
+  private async lockProject(tx: Prisma.TransactionClient, projectId: string) {
+    const rows = await tx.$queryRaw<
+      Array<{ id: string }>
+    >`SELECT id FROM project WHERE id = ${projectId}::uuid FOR UPDATE`;
+    if (!rows[0]) throw DomainError.notFound();
+  }
+
+  private async replayProjectCommand(
+    tx: Prisma.TransactionClient,
+    actor: Actor,
+    projectId: string,
+    command: string,
+    key: string,
+    commandFingerprint: string,
+  ): Promise<{ data: ProjectDto; correlationId: string } | null> {
+    const receipt = await tx.commandReceipt.findUnique({
+      where: {
+        projectId_principalId_command_key: {
+          projectId,
+          principalId: actor.id,
+          command,
+          key,
+        },
+      },
+    });
+    if (!receipt) return null;
+    if (receipt.fingerprint !== commandFingerprint)
+      throw DomainError.conflict(
+        "IDEMPOTENCY_CONFLICT",
+        "This idempotency key was already used with different input.",
+      );
+    return receipt.result as unknown as {
+      data: ProjectDto;
+      correlationId: string;
+    };
+  }
+
   private async recordEvent(
     tx: Prisma.TransactionClient,
     actor: Actor,
     projectId: string,
     operation: string,
     data: Record<string, unknown>,
+    correlationId = randomUUID(),
   ) {
     const [event] = await tx.$queryRaw<Array<{ sequence: bigint }>>`
       UPDATE project SET next_event_sequence = next_event_sequence + 1
@@ -286,7 +420,7 @@ export class ProjectService {
         sequence: event.sequence,
         actorId: actor.id,
         operation,
-        correlationId: randomUUID(),
+        correlationId,
         data: data as Prisma.InputJsonValue,
       },
     });
@@ -304,8 +438,12 @@ export class ProjectService {
       name: project.name,
       key: project.key,
       timeZone: project.timeZone,
+      archivedAt: project.archivedAt?.toISOString() ?? null,
       role,
-      permissions: { canWrite, canAdminister },
+      permissions: {
+        canWrite: !project.archivedAt && canWrite,
+        canAdminister,
+      },
     };
   }
 }

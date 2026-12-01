@@ -35,7 +35,8 @@ export class DomainError extends Error {
       | "VERSION_CONFLICT"
       | "IDEMPOTENCY_CONFLICT"
       | "TREE_CYCLE"
-      | "CURSOR_EXPIRED",
+      | "CURSOR_EXPIRED"
+      | "ARCHIVE_STATE_CONFLICT",
     message: string,
     details?: Record<string, unknown>,
   ) {
