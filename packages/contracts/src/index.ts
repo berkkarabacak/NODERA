@@ -8,6 +8,7 @@ export const ERROR_CODES = [
   "VERSION_CONFLICT",
   "IDEMPOTENCY_CONFLICT",
   "TREE_CYCLE",
+  "CURSOR_EXPIRED",
 ] as const;
 
 export type ErrorCode = (typeof ERROR_CODES)[number];

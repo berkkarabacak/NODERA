@@ -25,13 +25,14 @@ interface CommandResult {
   correlationId: string;
 }
 interface SubtreeCursor {
-  v: 1;
+  v: 2;
   actorId: string;
   projectId: string;
   parentId: string | null;
   depth: number;
   limit: number;
   offset: number;
+  treeRevision: string;
 }
 
 function fingerprint(value: unknown): string {
@@ -443,97 +444,110 @@ export class WorkItemService {
         "Subtree depth must be 1–5, limit must be 1–200, and the cursor must be valid.",
       );
     const query = parsed.data;
-    await requireRead(this.db, actor, query.projectId);
-    const project = await this.db.project.findUniqueOrThrow({
-      where: { id: query.projectId },
-    });
-    if (query.parentId)
-      await this.record(this.db, query.projectId, query.parentId);
-    const parentId = query.parentId ?? null;
-    const offset = this.subtreeCursorOffset(actor, query);
-    const start = parentId
-      ? Prisma.sql`id = ${parentId}::uuid`
-      : Prisma.sql`parent_id IS NULL`;
-    const maximumDepth = parentId ? query.depth : query.depth - 1;
+    return this.db.$transaction(
+      async (tx) => {
+        await requireRead(tx, actor, query.projectId);
+        const project = await tx.project.findUniqueOrThrow({
+          where: { id: query.projectId },
+        });
+        if (query.parentId)
+          await this.record(tx, query.projectId, query.parentId);
+        const parentId = query.parentId ?? null;
+        const treeRevision = project.nextEventSequence.toString();
+        const offset = this.subtreeCursorOffset(actor, query, treeRevision);
+        const start = parentId
+          ? Prisma.sql`id = ${parentId}::uuid`
+          : Prisma.sql`parent_id IS NULL`;
+        const maximumDepth = parentId ? query.depth : query.depth - 1;
 
-    // Filter to the requested branch before applying the page bound. The
-    // materialized sibling path gives deterministic depth-first ordering.
-    const rows = await this.db.$queryRaw<Array<{ id: string; depth: number }>>`
-      WITH RECURSIVE subtree AS (
-        SELECT
-          id,
-          parent_id,
-          sort_order,
-          0 AS depth,
-          LPAD(sort_order::text, 10, '0') || ':' || id::text AS path
-        FROM work_item
-        WHERE project_id = ${query.projectId}::uuid
-          AND archived_at IS NULL
-          AND ${start}
-        UNION ALL
-        SELECT
-          child.id,
-          child.parent_id,
-          child.sort_order,
-          parent.depth + 1,
-          parent.path || '/' || LPAD(child.sort_order::text, 10, '0') || ':' || child.id::text
-        FROM work_item child
-        JOIN subtree parent ON child.parent_id = parent.id
-        WHERE child.project_id = ${query.projectId}::uuid
-          AND child.archived_at IS NULL
-          AND parent.depth < ${maximumDepth}
-      )
-      SELECT id, depth FROM subtree
-      ORDER BY path ASC, id ASC
-      OFFSET ${offset}
-      LIMIT ${query.limit + 1}`;
-    const hasMore = rows.length > query.limit;
-    const pageRows = rows.slice(0, query.limit);
-    const records = await this.db.workItem.findMany({
-      where: {
-        projectId: query.projectId,
-        archivedAt: null,
-        id: { in: pageRows.map((row) => row.id) },
-      },
-      include: {
-        status: true,
-        parent: true,
-        _count: { select: { children: { where: { archivedAt: null } } } },
-      },
-    });
-    const byId = new Map(records.map((item) => [item.id, item]));
-    const orderedRecords = pageRows.map((row) => {
-      const record = byId.get(row.id);
-      if (!record)
-        throw DomainError.notFound(
-          "A work item in this subtree is no longer available. Restart the subtree read.",
-        );
-      return record;
-    });
-    const mapped = await this.mapItems(this.db, project.key, orderedRecords);
-    const items = mapped.map((item, index) => ({
-      ...item,
-      depth: pageRows[index].depth,
-    }));
-    return {
-      items,
-      nextCursor: hasMore
-        ? this.signSubtreeCursor({
-            v: 1,
-            actorId: actor.id,
+        // Filter to the requested branch before applying the page bound. The
+        // materialized sibling path gives deterministic depth-first ordering.
+        // Repeatable read keeps the revision, page, and mapped records on one snapshot.
+        const rows = await tx.$queryRaw<Array<{ id: string; depth: number }>>`
+          WITH RECURSIVE subtree AS (
+            SELECT
+              id,
+              parent_id,
+              sort_order,
+              0 AS depth,
+              LPAD(sort_order::text, 10, '0') || ':' || id::text AS path
+            FROM work_item
+            WHERE project_id = ${query.projectId}::uuid
+              AND archived_at IS NULL
+              AND ${start}
+            UNION ALL
+            SELECT
+              child.id,
+              child.parent_id,
+              child.sort_order,
+              parent.depth + 1,
+              parent.path || '/' || LPAD(child.sort_order::text, 10, '0') || ':' || child.id::text
+            FROM work_item child
+            JOIN subtree parent ON child.parent_id = parent.id
+            WHERE child.project_id = ${query.projectId}::uuid
+              AND child.archived_at IS NULL
+              AND parent.depth < ${maximumDepth}
+          )
+          SELECT id, depth FROM subtree
+          ORDER BY path ASC, id ASC
+          OFFSET ${offset}
+          LIMIT ${query.limit + 1}`;
+        const hasMore = rows.length > query.limit;
+        const pageRows = rows.slice(0, query.limit);
+        const records = await tx.workItem.findMany({
+          where: {
             projectId: query.projectId,
-            parentId,
-            depth: query.depth,
-            limit: query.limit,
-            offset: offset + query.limit,
-          })
-        : null,
-      truncated: hasMore,
-    };
+            archivedAt: null,
+            id: { in: pageRows.map((row) => row.id) },
+          },
+          include: {
+            status: true,
+            parent: true,
+            _count: { select: { children: { where: { archivedAt: null } } } },
+          },
+        });
+        const byId = new Map(records.map((item) => [item.id, item]));
+        const orderedRecords = pageRows.map((row) => {
+          const record = byId.get(row.id);
+          if (!record)
+            throw DomainError.notFound(
+              "A work item in this subtree is no longer available. Restart the subtree read.",
+            );
+          return record;
+        });
+        const mapped = await this.mapItems(tx, project.key, orderedRecords);
+        const items = mapped.map((item, index) => ({
+          ...item,
+          depth: pageRows[index].depth,
+        }));
+        return {
+          items,
+          nextCursor: hasMore
+            ? this.signSubtreeCursor({
+                v: 2,
+                actorId: actor.id,
+                projectId: query.projectId,
+                parentId,
+                depth: query.depth,
+                limit: query.limit,
+                offset: offset + query.limit,
+                treeRevision,
+              })
+            : null,
+          truncated: hasMore,
+        };
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+    );
   }
 
-  private subtreeCursorOffset(actor: Actor, query: GetSubtreeInput): number {
+  private subtreeCursorOffset(
+    actor: Actor,
+    query: GetSubtreeInput,
+    treeRevision: string,
+  ): number {
     if (!query.cursor) return 0;
+    let payload: SubtreeCursor;
     try {
       const [encoded, signature, extra] = query.cursor.split(".");
       if (!encoded || !signature || extra) throw new Error("Invalid cursor");
@@ -544,26 +558,35 @@ export class WorkItemService {
         !timingSafeEqual(actual, expected)
       )
         throw new Error("Invalid signature");
-      const payload = JSON.parse(
+      payload = JSON.parse(
         Buffer.from(encoded, "base64url").toString("utf8"),
       ) as SubtreeCursor;
       if (
-        payload.v !== 1 ||
+        payload.v !== 2 ||
         payload.actorId !== actor.id ||
         payload.projectId !== query.projectId ||
         payload.parentId !== (query.parentId ?? null) ||
         payload.depth !== query.depth ||
         payload.limit !== query.limit ||
         !Number.isInteger(payload.offset) ||
-        payload.offset < 0
+        payload.offset < 0 ||
+        typeof payload.treeRevision !== "string" ||
+        !/^[1-9][0-9]*$/.test(payload.treeRevision)
       )
         throw new Error("Mismatched cursor");
-      return payload.offset;
     } catch {
       throw DomainError.validation(
         "This continuation cursor is invalid or does not match the actor and subtree query. Restart the subtree read.",
       );
     }
+    if (payload.treeRevision !== treeRevision) {
+      throw DomainError.conflict(
+        "CURSOR_EXPIRED",
+        "The tree changed after this page was issued. Restart the subtree read from the first page without a cursor.",
+        { restartRequired: true },
+      );
+    }
+    return payload.offset;
   }
 
   private signSubtreeCursor(payload: SubtreeCursor): string {

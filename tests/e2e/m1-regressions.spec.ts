@@ -67,6 +67,58 @@ test("M1 tree pagination: browser reaches a late parent and later child pages", 
   await expect(page.getByTestId("parent-PG-9")).toHaveText("PG-4");
 });
 
+test("M1 child create: automatic expansion loads existing siblings and later pages", async ({
+  page,
+}) => {
+  const projectId = await createProject(
+    page,
+    "Collapsed parent create",
+    "AUTO",
+  );
+  const create = async (title: string, parentId: string | null = null) => {
+    const result = await browserApi(
+      page,
+      `/api/v1/projects/${projectId}/commands/create_item`,
+      {
+        method: "POST",
+        body: { parentId, title, idempotencyKey: randomUUID() },
+      },
+    );
+    expect(result.status).toBe(200);
+    return result.body.data;
+  };
+  const parent = await create("Collapsed parent");
+  for (const title of ["Existing one", "Existing two", "Existing three"])
+    await create(title, parent.id);
+
+  await page.reload();
+  await expect(
+    page.getByRole("button", { name: "Expand AUTO-1" }),
+  ).toBeVisible();
+  await expect(page.getByTestId("work-item-row-AUTO-2")).toHaveCount(0);
+  await page.getByRole("button", { name: "Add child to AUTO-1" }).click();
+  await page
+    .getByLabel("Work item title")
+    .fill("Created from collapsed parent");
+  await page.getByRole("button", { name: "Save work item" }).click();
+
+  await expect(
+    page.getByRole("button", { name: "Collapse AUTO-1" }),
+  ).toBeVisible();
+  await expect(page.getByTestId("work-item-row-AUTO-2")).toBeVisible();
+  await expect(page.getByTestId("work-item-row-AUTO-5")).toBeVisible();
+  await expect(page.getByTestId("work-item-row-AUTO-3")).toHaveCount(0);
+  const moreChildren = page.getByRole("button", {
+    name: "Load more children under AUTO-1",
+  });
+  await moreChildren.click();
+  await expect(page.getByTestId("work-item-row-AUTO-3")).toBeVisible();
+  await expect(page.getByTestId("work-item-row-AUTO-4")).toBeVisible();
+  await moreChildren.click();
+  await expect(page.getByTestId("work-item-row-AUTO-5")).toHaveCount(1);
+  await expect(moreChildren).toHaveCount(0);
+});
+
 test("M1 create retry: a lost response replays one committed item and a new create gets a new key", async ({
   page,
 }) => {

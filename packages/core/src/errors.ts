@@ -31,7 +31,11 @@ export class DomainError extends Error {
   }
 
   static conflict(
-    code: "VERSION_CONFLICT" | "IDEMPOTENCY_CONFLICT" | "TREE_CYCLE",
+    code:
+      | "VERSION_CONFLICT"
+      | "IDEMPOTENCY_CONFLICT"
+      | "TREE_CYCLE"
+      | "CURSOR_EXPIRED",
     message: string,
     details?: Record<string, unknown>,
   ) {

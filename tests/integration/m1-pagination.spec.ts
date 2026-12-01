@@ -174,4 +174,85 @@ describe("M1 subtree pagination regressions", () => {
     expect(received).toEqual(expected);
     expect(new Set(received).size).toBe(expected.length);
   });
+
+  it("expires cursors when MCP mutations change the tree between page requests", async () => {
+    const first = await tree({ depth: "2", limit: "3" });
+    expect(first.items.map((item: any) => item.id)).toEqual(
+      roots.slice(0, 3).map((item) => item.id),
+    );
+    const connected = await realMcpClient(
+      await machineToken(),
+      "mcp-pagination-revision-transcript.json",
+    );
+    const additions: any[] = [];
+    try {
+      const createChild = async (title: string) => {
+        const created = await connected.client.callTool({
+          name: "create_item",
+          arguments: {
+            projectId: project.id,
+            parentId: roots[0].id,
+            title,
+            description: "Inserted between two subtree page requests.",
+            idempotencyKey: randomUUID(),
+          },
+        });
+        expect(created.isError).not.toBe(true);
+        const item = (created.structuredContent as any).data;
+        additions.push(item);
+        return item;
+      };
+
+      await createChild("MCP concurrent child one");
+      const stale = await api(
+        `/api/v1/projects/${project.id}/tree?${new URLSearchParams({
+          depth: "2",
+          limit: "3",
+          cursor: first.nextCursor,
+        })}`,
+        { headers: humanHeaders(principals.mira) },
+      );
+      expect(stale.response.status).toBe(409);
+      expect(stale.body.error).toMatchObject({
+        code: "CURSOR_EXPIRED",
+        retryable: false,
+        details: { restartRequired: true },
+      });
+      expect(stale.body.error.message).toContain("Restart the subtree read");
+
+      const mcpFirst = await connected.client.callTool({
+        name: "get_subtree",
+        arguments: { projectId: project.id, depth: 2, limit: 3 },
+      });
+      expect(mcpFirst.isError).not.toBe(true);
+      const mcpCursor = (mcpFirst.structuredContent as any).data.nextCursor;
+      expect(mcpCursor).toEqual(expect.any(String));
+      await createChild("MCP concurrent child two");
+      const mcpStale = await connected.client.callTool({
+        name: "get_subtree",
+        arguments: {
+          projectId: project.id,
+          depth: 2,
+          limit: 3,
+          cursor: mcpCursor,
+        },
+      });
+      expect(mcpStale.isError).toBe(true);
+      expect((mcpStale.structuredContent as any).error).toMatchObject({
+        code: "CURSOR_EXPIRED",
+        retryable: false,
+        details: { restartRequired: true },
+      });
+    } finally {
+      await connected.client.close();
+    }
+
+    const restarted = await tree({ depth: "2", limit: "200" });
+    const ids = restarted.items.map((item: any) => item.id);
+    expect(ids).toHaveLength(roots.length + children.length + additions.length);
+    expect(ids).toEqual(
+      expect.arrayContaining(additions.map((item) => item.id)),
+    );
+    expect(new Set(ids).size).toBe(ids.length);
+  });
 });

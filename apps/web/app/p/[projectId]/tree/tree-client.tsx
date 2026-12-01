@@ -148,7 +148,7 @@ export function TreeClient({
           item.id === parentId ? { ...item, hasChildren: true } : item,
         );
       });
-      if (parentId) setExpanded((current) => new Set(current).add(parentId));
+      if (parentId) await expandBranch(parentId);
       setTitle("");
       setCreatingFor(undefined);
       setCreateAttempt(null);
@@ -192,6 +192,11 @@ export function TreeClient({
     }
   }
 
+  async function expandBranch(parentId: string) {
+    setExpanded((current) => new Set(current).add(parentId));
+    if (!loadedBranches.has(parentId)) await loadBranch(parentId, null);
+  }
+
   function toggle(item: WorkItemDto) {
     if (expanded.has(item.id)) {
       setExpanded((current) => {
@@ -201,8 +206,7 @@ export function TreeClient({
       });
       return;
     }
-    setExpanded((current) => new Set(current).add(item.id));
-    if (!loadedBranches.has(item.id)) void loadBranch(item.id, null);
+    void expandBranch(item.id);
   }
 
   const visible = useMemo(() => {

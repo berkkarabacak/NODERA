@@ -6,11 +6,12 @@ Scope: `main` at `ef22bebfa491ea501e573292c65072daf834e6c9`, with the M1 regress
 
 ### Branch-scoped pagination and expansion
 
-- `WorkItemService.getSubtree` filters the requested parent/branch in a recursive CTE before applying the page bound. Depth-first sibling order is deterministic (`sort_order`, then UUID), and signed cursors bind continuation to the actor, project, branch, depth, limit, and offset.
+- `WorkItemService.getSubtree` filters the requested parent/branch in a recursive CTE before applying the page bound. Depth-first sibling order is deterministic (`sort_order`, then UUID), and signed cursors bind continuation to the actor, project, branch, depth, limit, offset, and tree revision.
 - The REST tree route and official MCP `get_subtree` tool use the same service and cursor contract. Project read permissions are checked for every page.
-- The browser loads only a root page initially. Expanding a parent fetches missing children; root and per-parent continuation controls retrieve later sibling pages and merge them without duplicate IDs.
+- The browser loads only a root page initially. Manual expansion and automatic expansion after child creation share `expandBranch`, which fetches missing children; root and per-parent continuation controls retrieve later sibling pages and merge them without duplicate IDs.
+- Cursor version 2 carries the project's existing `next_event_sequence` tree revision. A repeatable-read transaction keeps the revision, recursive page, and mapped records on one snapshot. If any project mutation changes that revision between requests, REST returns 409 and MCP returns an error with code `CURSOR_EXPIRED` and `restartRequired: true`; the client must restart from the first page instead of risking skipped or repeated rows.
 
-`tests/integration/m1-pagination.spec.ts` proves with pages of two or three rows that a parent outside the first root page returns its own children through REST and MCP, and that following cursors returns the complete ordered forest exactly once. `tests/e2e/m1-regressions.spec.ts` uses `TREE_PAGE_SIZE=2` and reaches both a late root and children on subsequent pages through the real browser UI.
+`tests/integration/m1-pagination.spec.ts` proves with pages of two or three rows that a parent outside the first root page returns its own children through REST and MCP, and that following cursors returns the complete ordered forest exactly once. It also creates children under an earlier root through authenticated MCP calls between page requests, verifies the stale-cursor conflict through both REST and MCP, and confirms that a restarted read returns every item exactly once. `tests/e2e/m1-regressions.spec.ts` uses `TREE_PAGE_SIZE=2`, reaches both a late root and children on subsequent pages, and adds a child through the browser under a previously collapsed parent with three existing children. The saved branch loads its existing siblings and continuation pages without duplicating the new child.
 
 ### One logical create after a lost response
 
@@ -34,13 +35,13 @@ Initial draft PR CI run: [46736114859](https://github.com/berkkarabacak/NODERA/a
 
 ## Final combined-tree checks
 
-With M2.01 integrated, the complete local sequence was rerun. The two new shared move-contract cases account for the increase from the prerequisite counts above.
+With M2.01 integrated, the complete local sequence was rerun. The two shared move-contract cases account for the increase from the prerequisite unit counts. The review follow-up adds one integration test and one browser test to M1.
 
 | Check | Observed result | Run ID |
 | --- | --- | --- |
 | `pnpm check` | Passed: formatting, ESLint, shared builds, all typechecks, and **15 unit tests**. | — |
-| `pnpm gate M0` | **21 passed**: 15 unit, 5 integration, 1 browser. The intentional failure probe returned nonzero and was removed. | `fb374316-65d1-4167-aef9-e9ba85d76eaf` |
-| `pnpm gate M1` | **40 passed**: 15 unit, 21 integration, 4 browser. | `022a73fd-b0bd-4171-a4b6-f0eac0cd9e1c` |
+| `pnpm gate M0` | **21 passed**: 15 unit, 5 integration, 1 browser. The intentional failure probe returned nonzero and was removed. | `b58cc191-ec6c-4518-b59b-f826d7a9a670` |
+| `pnpm gate M1` | **42 passed**: 15 unit, 22 integration, 5 browser. | `b89a751b-8275-4cdd-a59f-ba0bbe8bf55a` |
 
 The final M1 journey again restarted API and worker and displayed human parent `APP-1` and authenticated-MCP child `APP-2` with the correct parent and creators, Mira Chen and External planner.
 
