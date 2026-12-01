@@ -1,0 +1,48 @@
+import { Module, RequestMethod, type MiddlewareConsumer } from "@nestjs/common";
+import { PrismaClient, createDatabase } from "@nodera/db";
+import { ProjectService, WorkItemService } from "@nodera/core";
+import { ApiController } from "./api.controller.js";
+import { AuthService } from "./auth.js";
+import { AuthMiddleware } from "./auth.middleware.js";
+import { HealthController } from "./health.controller.js";
+import { McpController } from "./mcp.controller.js";
+import { McpService } from "./mcp.service.js";
+
+@Module({
+  controllers: [ApiController, HealthController, McpController],
+  providers: [
+    { provide: PrismaClient, useFactory: createDatabase },
+    {
+      provide: ProjectService,
+      useFactory: (db: PrismaClient) => new ProjectService(db),
+      inject: [PrismaClient],
+    },
+    {
+      provide: WorkItemService,
+      useFactory: (db: PrismaClient) => new WorkItemService(db),
+      inject: [PrismaClient],
+    },
+    AuthService,
+    McpService,
+  ],
+})
+export class AppModule {
+  configure(consumer: MiddlewareConsumer) {
+    consumer
+      .apply(AuthMiddleware)
+      .exclude(
+        { path: "health/live", method: RequestMethod.ALL },
+        { path: "health/ready", method: RequestMethod.ALL },
+        { path: "api/v1/auth/oidc", method: RequestMethod.ALL },
+        {
+          path: ".well-known/oauth-protected-resource",
+          method: RequestMethod.ALL,
+        },
+        {
+          path: ".well-known/oauth-protected-resource/mcp",
+          method: RequestMethod.ALL,
+        },
+      )
+      .forRoutes({ path: "{*path}", method: RequestMethod.ALL });
+  }
+}

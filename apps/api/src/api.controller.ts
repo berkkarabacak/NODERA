@@ -1,0 +1,143 @@
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  Param,
+  Patch,
+  Post,
+  Query,
+  Req,
+} from "@nestjs/common";
+import { ProjectService, WorkItemService } from "@nodera/core";
+import { AuthService, type AuthenticatedRequest } from "./auth.js";
+
+@Controller()
+export class ApiController {
+  constructor(
+    private readonly auth: AuthService,
+    private readonly projects: ProjectService,
+    private readonly workItems: WorkItemService,
+  ) {}
+
+  @Post("api/v1/auth/oidc")
+  exchangeOidc(@Body() body: { idToken?: string; nonce?: string }) {
+    if (!body.idToken || !body.nonce)
+      return Promise.reject(new Error("idToken and nonce are required."));
+    return this.auth.exchangeOidc(body.idToken, body.nonce);
+  }
+
+  @Get([
+    ".well-known/oauth-protected-resource",
+    ".well-known/oauth-protected-resource/mcp",
+  ])
+  protectedResource() {
+    return this.auth.metadata();
+  }
+
+  @Get("api/v1/session")
+  async session(@Req() request: AuthenticatedRequest) {
+    return {
+      principal: request.actor,
+      csrf: request.csrf,
+      workspaces: await this.projects.listWorkspaces(request.actor),
+    };
+  }
+
+  @Get("api/v1/projects")
+  listProjects(@Req() request: AuthenticatedRequest) {
+    return this.projects.listProjects(request.actor);
+  }
+
+  @Post("api/v1/workspaces/:workspaceId/projects")
+  createProject(
+    @Req() request: AuthenticatedRequest,
+    @Param("workspaceId") workspaceId: string,
+    @Body() body: unknown,
+  ) {
+    return this.projects.createProject(request.actor, workspaceId, body);
+  }
+
+  @Get("api/v1/projects/:projectId")
+  overview(
+    @Req() request: AuthenticatedRequest,
+    @Param("projectId") projectId: string,
+  ) {
+    return this.projects.overview(request.actor, projectId);
+  }
+
+  @Patch("api/v1/projects/:projectId")
+  renameProject(
+    @Req() request: AuthenticatedRequest,
+    @Param("projectId") projectId: string,
+    @Body() body: { name?: string },
+  ) {
+    return this.projects.renameProject(request.actor, projectId, body.name);
+  }
+
+  @HttpCode(200)
+  @Post("api/v1/projects/:projectId/members")
+  addMember(
+    @Req() request: AuthenticatedRequest,
+    @Param("projectId") projectId: string,
+    @Body() body: unknown,
+  ) {
+    return this.projects.addMember(request.actor, projectId, body);
+  }
+
+  @Get("api/v1/projects/:projectId/tree")
+  tree(
+    @Req() request: AuthenticatedRequest,
+    @Param("projectId") projectId: string,
+  ) {
+    return this.workItems.getSubtree(request.actor, {
+      projectId,
+      depth: 5,
+      limit: 200,
+    });
+  }
+
+  @Get("api/v1/projects/:projectId/search")
+  search(
+    @Req() request: AuthenticatedRequest,
+    @Param("projectId") projectId: string,
+    @Query("key") key: string,
+  ) {
+    return this.workItems.searchByKey(request.actor, projectId, key);
+  }
+
+  @Get("api/v1/projects/:projectId/items/:itemId")
+  item(
+    @Req() request: AuthenticatedRequest,
+    @Param("projectId") projectId: string,
+    @Param("itemId") itemId: string,
+  ) {
+    return this.workItems.getItem(request.actor, projectId, itemId);
+  }
+
+  @HttpCode(200)
+  @Post("api/v1/projects/:projectId/commands/create_item")
+  createItem(
+    @Req() request: AuthenticatedRequest,
+    @Param("projectId") projectId: string,
+    @Body() body: unknown,
+  ) {
+    return this.workItems.createItem(request.actor, {
+      ...(body as object),
+      projectId,
+    });
+  }
+
+  @HttpCode(200)
+  @Post("api/v1/projects/:projectId/commands/update_item")
+  updateItem(
+    @Req() request: AuthenticatedRequest,
+    @Param("projectId") projectId: string,
+    @Body() body: unknown,
+  ) {
+    return this.workItems.updateItem(request.actor, {
+      ...(body as object),
+      projectId,
+    });
+  }
+}

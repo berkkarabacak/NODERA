@@ -1,0 +1,569 @@
+{
+  "protocolVersion": "2025-11-25",
+  "authorization": "redacted",
+  "transcript": [
+    {
+      "direction": "sent",
+      "message": {
+        "method": "initialize",
+        "params": {
+          "protocolVersion": "2025-11-25",
+          "capabilities": {},
+          "clientInfo": {
+            "name": "nodera-acceptance-client",
+            "version": "1.0.0"
+          }
+        },
+        "jsonrpc": "2.0",
+        "id": 0
+      }
+    },
+    {
+      "direction": "received",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": 0,
+        "result": {
+          "protocolVersion": "2025-11-25",
+          "capabilities": {
+            "tools": {
+              "listChanged": true
+            }
+          },
+          "serverInfo": {
+            "name": "nodera",
+            "version": "0.1.0"
+          }
+        }
+      }
+    },
+    {
+      "direction": "sent",
+      "message": {
+        "method": "notifications/initialized",
+        "jsonrpc": "2.0"
+      }
+    },
+    {
+      "direction": "sent",
+      "message": {
+        "method": "tools/list",
+        "jsonrpc": "2.0",
+        "id": 1
+      }
+    },
+    {
+      "direction": "received",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "result": {
+          "tools": [
+            {
+              "name": "get_project_overview",
+              "title": "Get project overview",
+              "description": "Read an authorized project, item counts, and recent changes.",
+              "inputSchema": {
+                "type": "object",
+                "properties": {
+                  "projectId": {
+                    "type": "string",
+                    "format": "uuid"
+                  }
+                },
+                "required": ["projectId"],
+                "additionalProperties": false,
+                "$schema": "http://json-schema.org/draft-07/schema#"
+              },
+              "annotations": {
+                "readOnlyHint": true,
+                "destructiveHint": false
+              },
+              "execution": {
+                "taskSupport": "forbidden"
+              }
+            },
+            {
+              "name": "create_item",
+              "title": "Create work item",
+              "description": "Create a root or child work item through the shared Nodera command service.",
+              "inputSchema": {
+                "type": "object",
+                "properties": {
+                  "projectId": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "parentId": {
+                    "anyOf": [
+                      {
+                        "$ref": "#/properties/projectId"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null
+                  },
+                  "title": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 240
+                  },
+                  "description": {
+                    "type": "string",
+                    "maxLength": 65536,
+                    "default": ""
+                  },
+                  "idempotencyKey": {
+                    "type": "string",
+                    "format": "uuid"
+                  }
+                },
+                "required": ["projectId", "title", "idempotencyKey"],
+                "additionalProperties": false,
+                "$schema": "http://json-schema.org/draft-07/schema#"
+              },
+              "annotations": {
+                "readOnlyHint": false,
+                "destructiveHint": false,
+                "idempotentHint": true
+              },
+              "execution": {
+                "taskSupport": "forbidden"
+              }
+            },
+            {
+              "name": "get_item",
+              "title": "Get work item",
+              "description": "Read one authorized work item by UUID.",
+              "inputSchema": {
+                "type": "object",
+                "properties": {
+                  "projectId": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "itemId": {
+                    "$ref": "#/properties/projectId"
+                  }
+                },
+                "required": ["projectId", "itemId"],
+                "additionalProperties": false,
+                "$schema": "http://json-schema.org/draft-07/schema#"
+              },
+              "annotations": {
+                "readOnlyHint": true,
+                "destructiveHint": false
+              },
+              "execution": {
+                "taskSupport": "forbidden"
+              }
+            },
+            {
+              "name": "get_subtree",
+              "title": "Get work subtree",
+              "description": "Read a bounded, ordered project subtree with parent and creator metadata.",
+              "inputSchema": {
+                "type": "object",
+                "properties": {
+                  "projectId": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "parentId": {
+                    "anyOf": [
+                      {
+                        "$ref": "#/properties/projectId"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "depth": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 5,
+                    "default": 1
+                  },
+                  "limit": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 200,
+                    "default": 50
+                  }
+                },
+                "required": ["projectId"],
+                "additionalProperties": false,
+                "$schema": "http://json-schema.org/draft-07/schema#"
+              },
+              "annotations": {
+                "readOnlyHint": true,
+                "destructiveHint": false
+              },
+              "execution": {
+                "taskSupport": "forbidden"
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "direction": "sent",
+      "message": {
+        "method": "tools/call",
+        "params": {
+          "name": "get_project_overview",
+          "arguments": {
+            "projectId": "b86265aa-a08b-4de1-8921-6579265c5c26"
+          }
+        },
+        "jsonrpc": "2.0",
+        "id": 2
+      }
+    },
+    {
+      "direction": "received",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": 2,
+        "result": {
+          "content": [
+            {
+              "type": "text",
+              "text": "{\"data\":{\"project\":{\"id\":\"b86265aa-a08b-4de1-8921-6579265c5c26\",\"workspaceId\":\"10000000-0000-4000-8000-000000000001\",\"name\":\"MCP protocol acceptance\",\"key\":\"MCP\",\"timeZone\":\"UTC\",\"role\":\"agent\",\"permissions\":{\"canWrite\":true,\"canAdminister\":false}},\"counts\":{\"items\":1,\"roots\":1,\"pendingReviews\":0},\"recentChanges\":[{\"sequence\":\"3\",\"operation\":\"create_item\",\"itemId\":\"403e5db6-afb1-40ad-8668-cc0b09023b01\",\"createdAt\":\"2026-12-01T18:39:36.054Z\"},{\"sequence\":\"2\",\"operation\":\"enroll_member\",\"itemId\":null,\"createdAt\":\"2026-12-01T18:39:35.954Z\"},{\"sequence\":\"1\",\"operation\":\"create_project\",\"itemId\":null,\"createdAt\":\"2026-12-01T18:39:35.835Z\"}],\"nextCursor\":null}}"
+            }
+          ],
+          "structuredContent": {
+            "data": {
+              "project": {
+                "id": "b86265aa-a08b-4de1-8921-6579265c5c26",
+                "workspaceId": "10000000-0000-4000-8000-000000000001",
+                "name": "MCP protocol acceptance",
+                "key": "MCP",
+                "timeZone": "UTC",
+                "role": "agent",
+                "permissions": {
+                  "canWrite": true,
+                  "canAdminister": false
+                }
+              },
+              "counts": {
+                "items": 1,
+                "roots": 1,
+                "pendingReviews": 0
+              },
+              "recentChanges": [
+                {
+                  "sequence": "3",
+                  "operation": "create_item",
+                  "itemId": "403e5db6-afb1-40ad-8668-cc0b09023b01",
+                  "createdAt": "2026-12-01T18:39:36.054Z"
+                },
+                {
+                  "sequence": "2",
+                  "operation": "enroll_member",
+                  "itemId": null,
+                  "createdAt": "2026-12-01T18:39:35.954Z"
+                },
+                {
+                  "sequence": "1",
+                  "operation": "create_project",
+                  "itemId": null,
+                  "createdAt": "2026-12-01T18:39:35.835Z"
+                }
+              ],
+              "nextCursor": null
+            }
+          }
+        }
+      }
+    },
+    {
+      "direction": "sent",
+      "message": {
+        "method": "tools/call",
+        "params": {
+          "name": "create_item",
+          "arguments": {
+            "projectId": "b86265aa-a08b-4de1-8921-6579265c5c26",
+            "parentId": "403e5db6-afb1-40ad-8668-cc0b09023b01",
+            "title": "Protocol child",
+            "description": "",
+            "idempotencyKey": "1059f837-1334-4118-a4c8-f5471330cee4"
+          }
+        },
+        "jsonrpc": "2.0",
+        "id": 3
+      }
+    },
+    {
+      "direction": "received",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": 3,
+        "result": {
+          "content": [
+            {
+              "type": "text",
+              "text": "{\"data\":{\"id\":\"356f0fe4-4539-462f-95aa-9586120ae577\",\"projectId\":\"b86265aa-a08b-4de1-8921-6579265c5c26\",\"key\":\"MCP-2\",\"number\":2,\"parentId\":\"403e5db6-afb1-40ad-8668-cc0b09023b01\",\"parentKey\":\"MCP-1\",\"sortOrder\":100,\"depth\":0,\"title\":\"Protocol child\",\"description\":\"\",\"status\":\"To do\",\"statusCategory\":\"todo\",\"version\":1,\"hasChildren\":false,\"createdBy\":{\"id\":\"20000000-0000-4000-8000-000000000004\",\"displayName\":\"External planner\",\"kind\":\"agent\"},\"updatedBy\":{\"id\":\"20000000-0000-4000-8000-000000000004\",\"displayName\":\"External planner\",\"kind\":\"agent\"},\"createdAt\":\"2026-12-01T18:39:36.506Z\",\"updatedAt\":\"2026-12-01T18:39:36.506Z\"},\"correlationId\":\"f1f247cd-32d6-4958-9261-8a4e92231f0c\"}"
+            }
+          ],
+          "structuredContent": {
+            "data": {
+              "id": "356f0fe4-4539-462f-95aa-9586120ae577",
+              "projectId": "b86265aa-a08b-4de1-8921-6579265c5c26",
+              "key": "MCP-2",
+              "number": 2,
+              "parentId": "403e5db6-afb1-40ad-8668-cc0b09023b01",
+              "parentKey": "MCP-1",
+              "sortOrder": 100,
+              "depth": 0,
+              "title": "Protocol child",
+              "description": "",
+              "status": "To do",
+              "statusCategory": "todo",
+              "version": 1,
+              "hasChildren": false,
+              "createdBy": {
+                "id": "20000000-0000-4000-8000-000000000004",
+                "displayName": "External planner",
+                "kind": "agent"
+              },
+              "updatedBy": {
+                "id": "20000000-0000-4000-8000-000000000004",
+                "displayName": "External planner",
+                "kind": "agent"
+              },
+              "createdAt": "2026-12-01T18:39:36.506Z",
+              "updatedAt": "2026-12-01T18:39:36.506Z"
+            },
+            "correlationId": "f1f247cd-32d6-4958-9261-8a4e92231f0c"
+          }
+        }
+      }
+    },
+    {
+      "direction": "sent",
+      "message": {
+        "method": "tools/call",
+        "params": {
+          "name": "create_item",
+          "arguments": {
+            "projectId": "b86265aa-a08b-4de1-8921-6579265c5c26",
+            "parentId": "403e5db6-afb1-40ad-8668-cc0b09023b01",
+            "title": "Protocol child",
+            "description": "",
+            "idempotencyKey": "1059f837-1334-4118-a4c8-f5471330cee4"
+          }
+        },
+        "jsonrpc": "2.0",
+        "id": 4
+      }
+    },
+    {
+      "direction": "received",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": 4,
+        "result": {
+          "content": [
+            {
+              "type": "text",
+              "text": "{\"data\":{\"id\":\"356f0fe4-4539-462f-95aa-9586120ae577\",\"key\":\"MCP-2\",\"depth\":0,\"title\":\"Protocol child\",\"number\":2,\"status\":\"To do\",\"version\":1,\"parentId\":\"403e5db6-afb1-40ad-8668-cc0b09023b01\",\"createdAt\":\"2026-12-01T18:39:36.506Z\",\"createdBy\":{\"id\":\"20000000-0000-4000-8000-000000000004\",\"kind\":\"agent\",\"displayName\":\"External planner\"},\"parentKey\":\"MCP-1\",\"projectId\":\"b86265aa-a08b-4de1-8921-6579265c5c26\",\"sortOrder\":100,\"updatedAt\":\"2026-12-01T18:39:36.506Z\",\"updatedBy\":{\"id\":\"20000000-0000-4000-8000-000000000004\",\"kind\":\"agent\",\"displayName\":\"External planner\"},\"description\":\"\",\"hasChildren\":false,\"statusCategory\":\"todo\"},\"correlationId\":\"f1f247cd-32d6-4958-9261-8a4e92231f0c\"}"
+            }
+          ],
+          "structuredContent": {
+            "data": {
+              "id": "356f0fe4-4539-462f-95aa-9586120ae577",
+              "key": "MCP-2",
+              "depth": 0,
+              "title": "Protocol child",
+              "number": 2,
+              "status": "To do",
+              "version": 1,
+              "parentId": "403e5db6-afb1-40ad-8668-cc0b09023b01",
+              "createdAt": "2026-12-01T18:39:36.506Z",
+              "createdBy": {
+                "id": "20000000-0000-4000-8000-000000000004",
+                "kind": "agent",
+                "displayName": "External planner"
+              },
+              "parentKey": "MCP-1",
+              "projectId": "b86265aa-a08b-4de1-8921-6579265c5c26",
+              "sortOrder": 100,
+              "updatedAt": "2026-12-01T18:39:36.506Z",
+              "updatedBy": {
+                "id": "20000000-0000-4000-8000-000000000004",
+                "kind": "agent",
+                "displayName": "External planner"
+              },
+              "description": "",
+              "hasChildren": false,
+              "statusCategory": "todo"
+            },
+            "correlationId": "f1f247cd-32d6-4958-9261-8a4e92231f0c"
+          }
+        }
+      }
+    },
+    {
+      "direction": "sent",
+      "message": {
+        "method": "tools/call",
+        "params": {
+          "name": "get_item",
+          "arguments": {
+            "projectId": "b86265aa-a08b-4de1-8921-6579265c5c26",
+            "itemId": "356f0fe4-4539-462f-95aa-9586120ae577"
+          }
+        },
+        "jsonrpc": "2.0",
+        "id": 5
+      }
+    },
+    {
+      "direction": "received",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": 5,
+        "result": {
+          "content": [
+            {
+              "type": "text",
+              "text": "{\"data\":{\"id\":\"356f0fe4-4539-462f-95aa-9586120ae577\",\"projectId\":\"b86265aa-a08b-4de1-8921-6579265c5c26\",\"key\":\"MCP-2\",\"number\":2,\"parentId\":\"403e5db6-afb1-40ad-8668-cc0b09023b01\",\"parentKey\":\"MCP-1\",\"sortOrder\":100,\"depth\":0,\"title\":\"Protocol child\",\"description\":\"\",\"status\":\"To do\",\"statusCategory\":\"todo\",\"version\":1,\"hasChildren\":false,\"createdBy\":{\"id\":\"20000000-0000-4000-8000-000000000004\",\"displayName\":\"External planner\",\"kind\":\"agent\"},\"updatedBy\":{\"id\":\"20000000-0000-4000-8000-000000000004\",\"displayName\":\"External planner\",\"kind\":\"agent\"},\"createdAt\":\"2026-12-01T18:39:36.506Z\",\"updatedAt\":\"2026-12-01T18:39:36.506Z\"}}"
+            }
+          ],
+          "structuredContent": {
+            "data": {
+              "id": "356f0fe4-4539-462f-95aa-9586120ae577",
+              "projectId": "b86265aa-a08b-4de1-8921-6579265c5c26",
+              "key": "MCP-2",
+              "number": 2,
+              "parentId": "403e5db6-afb1-40ad-8668-cc0b09023b01",
+              "parentKey": "MCP-1",
+              "sortOrder": 100,
+              "depth": 0,
+              "title": "Protocol child",
+              "description": "",
+              "status": "To do",
+              "statusCategory": "todo",
+              "version": 1,
+              "hasChildren": false,
+              "createdBy": {
+                "id": "20000000-0000-4000-8000-000000000004",
+                "displayName": "External planner",
+                "kind": "agent"
+              },
+              "updatedBy": {
+                "id": "20000000-0000-4000-8000-000000000004",
+                "displayName": "External planner",
+                "kind": "agent"
+              },
+              "createdAt": "2026-12-01T18:39:36.506Z",
+              "updatedAt": "2026-12-01T18:39:36.506Z"
+            }
+          }
+        }
+      }
+    },
+    {
+      "direction": "sent",
+      "message": {
+        "method": "tools/call",
+        "params": {
+          "name": "get_subtree",
+          "arguments": {
+            "projectId": "b86265aa-a08b-4de1-8921-6579265c5c26",
+            "parentId": "403e5db6-afb1-40ad-8668-cc0b09023b01",
+            "depth": 2,
+            "limit": 50
+          }
+        },
+        "jsonrpc": "2.0",
+        "id": 6
+      }
+    },
+    {
+      "direction": "received",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": 6,
+        "result": {
+          "content": [
+            {
+              "type": "text",
+              "text": "{\"data\":{\"items\":[{\"id\":\"356f0fe4-4539-462f-95aa-9586120ae577\",\"projectId\":\"b86265aa-a08b-4de1-8921-6579265c5c26\",\"key\":\"MCP-2\",\"number\":2,\"parentId\":\"403e5db6-afb1-40ad-8668-cc0b09023b01\",\"parentKey\":\"MCP-1\",\"sortOrder\":100,\"depth\":1,\"title\":\"Protocol child\",\"description\":\"\",\"status\":\"To do\",\"statusCategory\":\"todo\",\"version\":1,\"hasChildren\":false,\"createdBy\":{\"id\":\"20000000-0000-4000-8000-000000000004\",\"displayName\":\"External planner\",\"kind\":\"agent\"},\"updatedBy\":{\"id\":\"20000000-0000-4000-8000-000000000004\",\"displayName\":\"External planner\",\"kind\":\"agent\"},\"createdAt\":\"2026-12-01T18:39:36.506Z\",\"updatedAt\":\"2026-12-01T18:39:36.506Z\"},{\"id\":\"403e5db6-afb1-40ad-8668-cc0b09023b01\",\"projectId\":\"b86265aa-a08b-4de1-8921-6579265c5c26\",\"key\":\"MCP-1\",\"number\":1,\"parentId\":null,\"parentKey\":null,\"sortOrder\":100,\"depth\":0,\"title\":\"Protocol root\",\"description\":\"\",\"status\":\"To do\",\"statusCategory\":\"todo\",\"version\":1,\"hasChildren\":true,\"createdBy\":{\"id\":\"20000000-0000-4000-8000-000000000001\",\"displayName\":\"Mira Chen\",\"kind\":\"human\"},\"updatedBy\":{\"id\":\"20000000-0000-4000-8000-000000000001\",\"displayName\":\"Mira Chen\",\"kind\":\"human\"},\"createdAt\":\"2026-12-01T18:39:36.038Z\",\"updatedAt\":\"2026-12-01T18:39:36.038Z\"}],\"nextCursor\":null,\"truncated\":false}}"
+            }
+          ],
+          "structuredContent": {
+            "data": {
+              "items": [
+                {
+                  "id": "356f0fe4-4539-462f-95aa-9586120ae577",
+                  "projectId": "b86265aa-a08b-4de1-8921-6579265c5c26",
+                  "key": "MCP-2",
+                  "number": 2,
+                  "parentId": "403e5db6-afb1-40ad-8668-cc0b09023b01",
+                  "parentKey": "MCP-1",
+                  "sortOrder": 100,
+                  "depth": 1,
+                  "title": "Protocol child",
+                  "description": "",
+                  "status": "To do",
+                  "statusCategory": "todo",
+                  "version": 1,
+                  "hasChildren": false,
+                  "createdBy": {
+                    "id": "20000000-0000-4000-8000-000000000004",
+                    "displayName": "External planner",
+                    "kind": "agent"
+                  },
+                  "updatedBy": {
+                    "id": "20000000-0000-4000-8000-000000000004",
+                    "displayName": "External planner",
+                    "kind": "agent"
+                  },
+                  "createdAt": "2026-12-01T18:39:36.506Z",
+                  "updatedAt": "2026-12-01T18:39:36.506Z"
+                },
+                {
+                  "id": "403e5db6-afb1-40ad-8668-cc0b09023b01",
+                  "projectId": "b86265aa-a08b-4de1-8921-6579265c5c26",
+                  "key": "MCP-1",
+                  "number": 1,
+                  "parentId": null,
+                  "parentKey": null,
+                  "sortOrder": 100,
+                  "depth": 0,
+                  "title": "Protocol root",
+                  "description": "",
+                  "status": "To do",
+                  "statusCategory": "todo",
+                  "version": 1,
+                  "hasChildren": true,
+                  "createdBy": {
+                    "id": "20000000-0000-4000-8000-000000000001",
+                    "displayName": "Mira Chen",
+                    "kind": "human"
+                  },
+                  "updatedBy": {
+                    "id": "20000000-0000-4000-8000-000000000001",
+                    "displayName": "Mira Chen",
+                    "kind": "human"
+                  },
+                  "createdAt": "2026-12-01T18:39:36.038Z",
+                  "updatedAt": "2026-12-01T18:39:36.038Z"
+                }
+              ],
+              "nextCursor": null,
+              "truncated": false
+            }
+          }
+        }
+      }
+    }
+  ]
+}

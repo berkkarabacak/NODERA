@@ -1,0 +1,278 @@
+{
+  "protocolVersion": "2025-11-25",
+  "authorization": "redacted",
+  "transcript": [
+    {
+      "direction": "sent",
+      "message": {
+        "method": "initialize",
+        "params": {
+          "protocolVersion": "2025-11-25",
+          "capabilities": {},
+          "clientInfo": {
+            "name": "nodera-acceptance-client",
+            "version": "1.0.0"
+          }
+        },
+        "jsonrpc": "2.0",
+        "id": 0
+      }
+    },
+    {
+      "direction": "received",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": 0,
+        "result": {
+          "protocolVersion": "2025-11-25",
+          "capabilities": {
+            "tools": {
+              "listChanged": true
+            }
+          },
+          "serverInfo": {
+            "name": "nodera",
+            "version": "0.1.0"
+          }
+        }
+      }
+    },
+    {
+      "direction": "sent",
+      "message": {
+        "method": "notifications/initialized",
+        "jsonrpc": "2.0"
+      }
+    },
+    {
+      "direction": "sent",
+      "message": {
+        "method": "tools/list",
+        "jsonrpc": "2.0",
+        "id": 1
+      }
+    },
+    {
+      "direction": "received",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "result": {
+          "tools": [
+            {
+              "name": "get_project_overview",
+              "title": "Get project overview",
+              "description": "Read an authorized project, item counts, and recent changes.",
+              "inputSchema": {
+                "type": "object",
+                "properties": {
+                  "projectId": {
+                    "type": "string",
+                    "format": "uuid"
+                  }
+                },
+                "required": ["projectId"],
+                "additionalProperties": false,
+                "$schema": "http://json-schema.org/draft-07/schema#"
+              },
+              "annotations": {
+                "readOnlyHint": true,
+                "destructiveHint": false
+              },
+              "execution": {
+                "taskSupport": "forbidden"
+              }
+            },
+            {
+              "name": "create_item",
+              "title": "Create work item",
+              "description": "Create a root or child work item through the shared Nodera command service.",
+              "inputSchema": {
+                "type": "object",
+                "properties": {
+                  "projectId": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "parentId": {
+                    "anyOf": [
+                      {
+                        "$ref": "#/properties/projectId"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null
+                  },
+                  "title": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 240
+                  },
+                  "description": {
+                    "type": "string",
+                    "maxLength": 65536,
+                    "default": ""
+                  },
+                  "idempotencyKey": {
+                    "type": "string",
+                    "format": "uuid"
+                  }
+                },
+                "required": ["projectId", "title", "idempotencyKey"],
+                "additionalProperties": false,
+                "$schema": "http://json-schema.org/draft-07/schema#"
+              },
+              "annotations": {
+                "readOnlyHint": false,
+                "destructiveHint": false,
+                "idempotentHint": true
+              },
+              "execution": {
+                "taskSupport": "forbidden"
+              }
+            },
+            {
+              "name": "get_item",
+              "title": "Get work item",
+              "description": "Read one authorized work item by UUID.",
+              "inputSchema": {
+                "type": "object",
+                "properties": {
+                  "projectId": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "itemId": {
+                    "$ref": "#/properties/projectId"
+                  }
+                },
+                "required": ["projectId", "itemId"],
+                "additionalProperties": false,
+                "$schema": "http://json-schema.org/draft-07/schema#"
+              },
+              "annotations": {
+                "readOnlyHint": true,
+                "destructiveHint": false
+              },
+              "execution": {
+                "taskSupport": "forbidden"
+              }
+            },
+            {
+              "name": "get_subtree",
+              "title": "Get work subtree",
+              "description": "Read a bounded, ordered project subtree with parent and creator metadata.",
+              "inputSchema": {
+                "type": "object",
+                "properties": {
+                  "projectId": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "parentId": {
+                    "anyOf": [
+                      {
+                        "$ref": "#/properties/projectId"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "depth": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 5,
+                    "default": 1
+                  },
+                  "limit": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 200,
+                    "default": 50
+                  }
+                },
+                "required": ["projectId"],
+                "additionalProperties": false,
+                "$schema": "http://json-schema.org/draft-07/schema#"
+              },
+              "annotations": {
+                "readOnlyHint": true,
+                "destructiveHint": false
+              },
+              "execution": {
+                "taskSupport": "forbidden"
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "direction": "sent",
+      "message": {
+        "method": "tools/call",
+        "params": {
+          "name": "create_item",
+          "arguments": {
+            "projectId": "f3574137-4f04-4495-82cc-8edcf32f6c28",
+            "parentId": "9d3cd5cf-0093-49f8-b644-2ede59fda2b7",
+            "title": "Sign-in",
+            "description": "Added by the separately authenticated external planner.",
+            "idempotencyKey": "7320f209-33e6-48dd-8ec5-4537f21b3edc"
+          }
+        },
+        "jsonrpc": "2.0",
+        "id": 2
+      }
+    },
+    {
+      "direction": "received",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": 2,
+        "result": {
+          "content": [
+            {
+              "type": "text",
+              "text": "{\"data\":{\"id\":\"b275d4e6-584b-473e-b74a-72b721589f37\",\"projectId\":\"f3574137-4f04-4495-82cc-8edcf32f6c28\",\"key\":\"APP-2\",\"number\":2,\"parentId\":\"9d3cd5cf-0093-49f8-b644-2ede59fda2b7\",\"parentKey\":\"APP-1\",\"sortOrder\":100,\"depth\":0,\"title\":\"Sign-in\",\"description\":\"Added by the separately authenticated external planner.\",\"status\":\"To do\",\"statusCategory\":\"todo\",\"version\":1,\"hasChildren\":false,\"createdBy\":{\"id\":\"20000000-0000-4000-8000-000000000004\",\"displayName\":\"External planner\",\"kind\":\"agent\"},\"updatedBy\":{\"id\":\"20000000-0000-4000-8000-000000000004\",\"displayName\":\"External planner\",\"kind\":\"agent\"},\"createdAt\":\"2026-12-01T18:38:47.465Z\",\"updatedAt\":\"2026-12-01T18:38:47.465Z\"},\"correlationId\":\"ca4b4e08-69d5-494b-8cec-20c03dc8c71f\"}"
+            }
+          ],
+          "structuredContent": {
+            "data": {
+              "id": "b275d4e6-584b-473e-b74a-72b721589f37",
+              "projectId": "f3574137-4f04-4495-82cc-8edcf32f6c28",
+              "key": "APP-2",
+              "number": 2,
+              "parentId": "9d3cd5cf-0093-49f8-b644-2ede59fda2b7",
+              "parentKey": "APP-1",
+              "sortOrder": 100,
+              "depth": 0,
+              "title": "Sign-in",
+              "description": "Added by the separately authenticated external planner.",
+              "status": "To do",
+              "statusCategory": "todo",
+              "version": 1,
+              "hasChildren": false,
+              "createdBy": {
+                "id": "20000000-0000-4000-8000-000000000004",
+                "displayName": "External planner",
+                "kind": "agent"
+              },
+              "updatedBy": {
+                "id": "20000000-0000-4000-8000-000000000004",
+                "displayName": "External planner",
+                "kind": "agent"
+              },
+              "createdAt": "2026-12-01T18:38:47.465Z",
+              "updatedAt": "2026-12-01T18:38:47.465Z"
+            },
+            "correlationId": "ca4b4e08-69d5-494b-8cec-20c03dc8c71f"
+          }
+        }
+      }
+    }
+  ]
+}

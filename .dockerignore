@@ -1,0 +1,9 @@
+node_modules
+.git
+.next
+dist
+artifacts
+.local
+Nodera-Backend-Handover
+*.zip
+.env

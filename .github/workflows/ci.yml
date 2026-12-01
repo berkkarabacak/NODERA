@@ -1,0 +1,49 @@
+name: M0 and M1 gates
+on:
+  pull_request:
+  push:
+    branches: [main]
+jobs:
+  gates:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17.12
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: nodera_dev_password
+          POSTGRES_DB: nodera
+        ports: ["55432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres -d nodera"
+          --health-interval 2s --health-timeout 2s --health-retries 30
+    env:
+      NODE_ENV: test
+      DATABASE_URL: postgresql://postgres:nodera_dev_password@127.0.0.1:55432/nodera
+      OIDC_ISSUER: http://127.0.0.1:4010
+      OIDC_AUDIENCE: nodera://api
+      WEB_CLIENT_ID: nodera-web
+      WEB_CLIENT_SECRET: dev-web-secret
+      SESSION_SECRET: dev-session-secret-change-me
+      API_ORIGIN: http://127.0.0.1:3001
+      WEB_ORIGIN: http://127.0.0.1:3000
+      ALLOWED_ORIGINS: http://127.0.0.1:3000,http://localhost:3000,http://127.0.0.1:7100,http://localhost:7100
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with: { version: 10.24.0 }
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.21.0
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec playwright install --with-deps chromium
+      - run: pnpm check
+      - run: pnpm gate M0
+      - run: pnpm gate M1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: nodera-m0-m1-evidence
+          path: artifacts/gates
+          if-no-files-found: error
