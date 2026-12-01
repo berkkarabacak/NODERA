@@ -51,6 +51,7 @@ jobs:
   compose:
     name: Clean Docker Compose setup
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     env:
       COMPOSE_PROJECT_NAME: nodera_compose_${{ github.run_id }}_${{ github.run_attempt }}
     steps:

@@ -177,59 +177,76 @@ try {
       "The seeded application schema was not found in Compose PostgreSQL.",
     );
 
-  const [live, ready, identity] = await Promise.all([
-    httpStatus(`${process.env.API_ORIGIN}/health/live`),
-    httpStatus(`${process.env.API_ORIGIN}/health/ready`),
-    httpStatus(`${process.env.OIDC_ISSUER}/health/live`),
-  ]);
+  let finalHealth;
+  await waitFor(
+    async () => {
+      const health = await Promise.all([
+        httpStatus(`${process.env.API_ORIGIN}/health/live`),
+        httpStatus(`${process.env.API_ORIGIN}/health/ready`),
+        httpStatus(`${process.env.OIDC_ISSUER}/health/live`),
+      ]);
+      const [live, ready, identity] = health;
+      if (
+        !live.ok ||
+        !ready.ok ||
+        ready.body?.database !== "connected" ||
+        !identity.ok ||
+        identity.body?.service !== "nodera-identity"
+      )
+        return false;
+      finalHealth = health;
+      return true;
+    },
+    "a stable final API, database, and issuer health observation",
+    30_000,
+  );
+  const [live, ready, identity] = finalHealth;
   status = "passed";
+  const summary = {
+    status,
+    startedAt,
+    observedAt: new Date().toISOString(),
+    runner: "Docker-enabled CI runner",
+    githubRunId: process.env.GITHUB_RUN_ID ?? null,
+    githubRunAttempt: process.env.GITHUB_RUN_ATTEMPT ?? null,
+    composeProject,
+    documentedCommands: [
+      "cp .env.example .env",
+      "docker compose up -d --build db identity",
+      "pnpm db:migrate",
+      "pnpm db:seed",
+      "pnpm dev",
+    ],
+    composeServices: services,
+    database: {
+      container: "db",
+      database,
+      serverVersion,
+      seededPrincipalCount: Number(principals),
+    },
+    identity: { ...identity, issuer: process.env.OIDC_ISSUER },
+    api: { live, ready },
+    worker: {
+      started: true,
+      log: "Nodera worker ready; PostgreSQL connectivity verified.",
+    },
+    reusedExternalIdentity: true,
+    browserSignIn: {
+      passed: true,
+      identity: "mira",
+      tests: browser.stats.expected,
+    },
+    secrets:
+      "No credentials, cookies, tokens, or connection URLs are included.",
+  };
   fs.writeFileSync(
     path.join(evidence, "summary.json"),
-    `${JSON.stringify(
-      {
-        status,
-        startedAt,
-        observedAt: new Date().toISOString(),
-        runner: "Docker-enabled CI runner",
-        githubRunId: process.env.GITHUB_RUN_ID ?? null,
-        githubRunAttempt: process.env.GITHUB_RUN_ATTEMPT ?? null,
-        composeProject,
-        documentedCommands: [
-          "cp .env.example .env",
-          "docker compose up -d --build db identity",
-          "pnpm db:migrate",
-          "pnpm db:seed",
-          "pnpm dev",
-        ],
-        composeServices: services,
-        database: {
-          container: "db",
-          database,
-          serverVersion,
-          seededPrincipalCount: Number(principals),
-        },
-        identity: { ...identity, issuer: process.env.OIDC_ISSUER },
-        api: { live, ready },
-        worker: {
-          started: true,
-          log: "Nodera worker ready; PostgreSQL connectivity verified.",
-        },
-        reusedExternalIdentity: true,
-        browserSignIn: {
-          passed: true,
-          identity: "mira",
-          tests: browser.stats.expected,
-        },
-        secrets:
-          "No credentials, cookies, tokens, or connection URLs are included.",
-      },
-      null,
-      2,
-    )}\n`,
+    `${JSON.stringify(summary, null, 2)}\n`,
   );
   console.log(
     `Compose smoke PASSED: PostgreSQL ${serverVersion}, OIDC, browser sign-in, API health, and worker startup.`,
   );
+  console.log(`Sanitized Compose evidence: ${JSON.stringify(summary)}`);
 } catch (error) {
   failure = redact(error.stack ?? error);
   fs.writeFileSync(path.join(evidence, "failure.txt"), `${failure}\n`);
