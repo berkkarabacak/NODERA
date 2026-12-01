@@ -236,39 +236,38 @@ describe("M2.01 ordered subtree moves", () => {
         const b = await create(`Race B${index}`);
         pairs.push({ a: a.id, b: b.id });
       }
-      const attempts = pairs.flatMap(({ a, b }) => [
-        left.moveItem(actors.mira, {
-          projectId: project.id,
-          itemId: a,
-          parentId: b,
-          beforeSiblingId: null,
-          expectedVersion: 1,
-          idempotencyKey: randomUUID(),
-        }),
-        right.moveItem(actors.mira, {
-          projectId: project.id,
-          itemId: b,
-          parentId: a,
-          beforeSiblingId: null,
-          expectedVersion: 1,
-          idempotencyKey: randomUUID(),
-        }),
-      ]);
-      const settled = await Promise.allSettled(attempts);
-
-      for (const [index, pair] of pairs.entries()) {
-        const outcomes = settled.slice(index * 2, index * 2 + 2);
+      // Exercise six independent two-command races, rather than turning this
+      // domain regression into a twelve-transaction connection-pool stress test.
+      for (const pair of pairs) {
+        const outcomes = await Promise.allSettled([
+          left.moveItem(actors.mira, {
+            projectId: project.id,
+            itemId: pair.a,
+            parentId: pair.b,
+            beforeSiblingId: null,
+            expectedVersion: 1,
+            idempotencyKey: randomUUID(),
+          }),
+          right.moveItem(actors.mira, {
+            projectId: project.id,
+            itemId: pair.b,
+            parentId: pair.a,
+            beforeSiblingId: null,
+            expectedVersion: 1,
+            idempotencyKey: randomUUID(),
+          }),
+        ]);
         expect(
           outcomes.filter((outcome) => outcome.status === "fulfilled"),
         ).toHaveLength(1);
         const rejected = outcomes.find(
           (outcome) => outcome.status === "rejected",
         ) as PromiseRejectedResult;
-        expect(rejected.reason).toBeInstanceOf(DomainError);
         expect(rejected.reason).toMatchObject({
           code: "TREE_CYCLE",
           status: 409,
         });
+        expect(rejected.reason).toBeInstanceOf(DomainError);
 
         const [a, b] = await Promise.all([
           db.workItem.findUniqueOrThrow({ where: { id: pair.a } }),
