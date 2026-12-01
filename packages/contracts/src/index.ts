@@ -51,6 +51,7 @@ export const getSubtreeSchema = z.object({
   parentId: idSchema.nullable().optional(),
   depth: z.number().int().min(1).max(5).default(1),
   limit: z.number().int().min(1).max(200).default(50),
+  cursor: z.string().max(1024).optional(),
 });
 
 export const addMemberSchema = z.object({

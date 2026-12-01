@@ -23,6 +23,7 @@ services:
     environment:
       NODE_ENV: development
       OIDC_ISSUER: http://127.0.0.1:4010
+      OIDC_BIND_HOST: 0.0.0.0
       WEB_CLIENT_SECRET: dev-web-secret
     ports:
       - "127.0.0.1:4010:4010"

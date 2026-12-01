@@ -48,6 +48,7 @@ const env = {
   OIDC_ISSUER: process.env.OIDC_ISSUER ?? "http://127.0.0.1:4010",
   API_ORIGIN: process.env.API_ORIGIN ?? "http://127.0.0.1:3001",
   WEB_ORIGIN: process.env.WEB_ORIGIN ?? "http://127.0.0.1:3000",
+  TREE_PAGE_SIZE: process.env.TREE_PAGE_SIZE ?? "2",
   ALLOWED_ORIGINS:
     process.env.ALLOWED_ORIGINS ??
     "http://127.0.0.1:3000,http://localhost:3000,http://127.0.0.1:7100,http://localhost:7100",

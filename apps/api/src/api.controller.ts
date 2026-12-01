@@ -89,11 +89,17 @@ export class ApiController {
   tree(
     @Req() request: AuthenticatedRequest,
     @Param("projectId") projectId: string,
+    @Query("parentId") parentId?: string,
+    @Query("depth") depth?: string,
+    @Query("limit") limit?: string,
+    @Query("cursor") cursor?: string,
   ) {
     return this.workItems.getSubtree(request.actor, {
       projectId,
-      depth: 5,
-      limit: 200,
+      parentId: parentId ?? null,
+      depth: depth === undefined ? 1 : Number(depth),
+      limit: limit === undefined ? 50 : Number(limit),
+      cursor,
     });
   }
 

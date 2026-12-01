@@ -9,8 +9,13 @@
     "integration": [
       "tests/integration/m0.spec.ts",
       "tests/integration/m1.spec.ts",
+      "tests/integration/m1-pagination.spec.ts",
       "tests/integration/mcp.spec.ts"
     ],
-    "e2e": ["tests/e2e/m0.spec.ts", "tests/e2e/m1.spec.ts"]
+    "e2e": [
+      "tests/e2e/m0.spec.ts",
+      "tests/e2e/m1.spec.ts",
+      "tests/e2e/m1-regressions.spec.ts"
+    ]
   }
 }

@@ -17,18 +17,21 @@ The handover's `PRODUCT_SPEC.md` and `IMPLEMENTATION_PLAN.md` remain at the repo
 nvm use
 npm install --global pnpm@10.24.0
 cp .env.example .env
-pnpm install
 pnpm install --frozen-lockfile
 # Start the maintained local OIDC app and PostgreSQL with Compose:
-docker compose up -d db identity
+docker compose up -d --build db identity
 pnpm db:migrate
 pnpm db:seed
 pnpm dev
 ```
 
+Use a fresh, isolated Compose project for a clean verification: `COMPOSE_PROJECT_NAME=nodera_clean docker compose up -d --build db identity`. Keep that variable set for subsequent Compose commands and finish with `COMPOSE_PROJECT_NAME=nodera_clean docker compose down -v`.
+
 Open `http://127.0.0.1:3000/projects`. The local issuer offers synthetic Mira (owner), Vera (viewer), Olivia (outsider), and Blake (other tenant) identities. API liveness/readiness is at `http://127.0.0.1:3001/health/live` and `/health/ready`; MCP is at `http://127.0.0.1:3001/mcp`.
 
-`pnpm dev` also starts PostgreSQL when needed, runs migrations/seeds, and starts web, API, worker, and identity. For `npm run dev -- --port 7100`, the script forwards the host/port to Next.js. If Docker is unavailable, an explicitly supplied portable PostgreSQL can be used with `PG_BIN=/path/to/pgsql/bin`; this is a local fallback, not a claim that Compose was exercised.
+Compose alone sets `OIDC_BIND_HOST=0.0.0.0` so the issuer is reachable through its loopback-only host port mapping. With the `.env.example` issuer configured, `pnpm dev` requires its health check to pass and reuses it instead of starting a second process on port 4010. Without an explicitly configured issuer, `pnpm dev` manages the local identity process itself. It also starts PostgreSQL when needed, applies migrations/seeds, and starts web, API, and worker. For `npm run dev -- --port 7100`, the script forwards the host/port to Next.js. If Docker is unavailable, an explicitly supplied portable PostgreSQL can be used with `PG_BIN=/path/to/pgsql/bin`; this is a local fallback, not a claim that Compose was exercised.
+
+The Docker-enabled CI `compose` job performs this clean sequence with an isolated project name and runs `node scripts/compose-smoke.mjs`. Its smoke test proves container health, real OIDC browser sign-in, API liveness/readiness, worker startup, and seeded data in Compose PostgreSQL, then uploads redacted evidence.
 
 ## Machine authentication
 

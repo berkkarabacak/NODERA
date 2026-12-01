@@ -47,3 +47,35 @@ jobs:
           name: nodera-m0-m1-evidence
           path: artifacts/gates
           if-no-files-found: error
+
+  compose:
+    name: Clean Docker Compose setup
+    runs-on: ubuntu-latest
+    env:
+      COMPOSE_PROJECT_NAME: nodera_compose_${{ github.run_id }}_${{ github.run_attempt }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with: { version: 10.24.0 }
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.21.0
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec playwright install --with-deps chromium
+      - name: Follow the documented clean Compose startup
+        run: |
+          cp .env.example .env
+          docker compose up -d --build db identity
+          pnpm db:migrate
+          pnpm db:seed
+          node scripts/compose-smoke.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: nodera-compose-evidence
+          path: artifacts/compose
+          if-no-files-found: error
+      - name: Remove the isolated Compose project and its data
+        if: always()
+        run: docker compose down -v

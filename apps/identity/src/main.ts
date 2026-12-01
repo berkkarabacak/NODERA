@@ -173,7 +173,8 @@ app.post("/interaction/:uid/consent", async (req, res, next) => {
   }
 });
 app.use(provider.callback());
-const server = app.listen(port, "127.0.0.1", () =>
+const bindHost = process.env.OIDC_BIND_HOST ?? "127.0.0.1";
+const server = app.listen(port, bindHost, () =>
   console.log(`Nodera local OIDC issuer listening at ${issuer}`),
 );
 for (const signal of ["SIGINT", "SIGTERM"]) {
