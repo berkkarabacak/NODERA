@@ -7,6 +7,7 @@ import {
 import {
   createItemSchema,
   getSubtreeSchema,
+  moveItemSchema,
   updateItemSchema,
   validateUtf8DescriptionSize,
   type GetSubtreeInput,
@@ -20,6 +21,7 @@ type Db = PrismaClient | Prisma.TransactionClient;
 type ItemRecord = any;
 interface CommandResult {
   data: WorkItemDto;
+  affectedParents?: WorkItemDto[];
   correlationId: string;
 }
 interface SubtreeCursor {
@@ -223,6 +225,197 @@ export class WorkItemService {
           projectId: project.id,
           principalId: actor.id,
           command: "update_item",
+          key: command.idempotencyKey,
+          fingerprint: commandFingerprint,
+          result: result as unknown as Prisma.InputJsonValue,
+          correlationId,
+        },
+      });
+      return result;
+    });
+  }
+
+  async moveItem(actor: Actor, input: unknown): Promise<CommandResult> {
+    const parsed = moveItemSchema.safeParse(input);
+    if (!parsed.success)
+      throw DomainError.validation(
+        "Provide an item, destination parent, optional sibling anchor, current version, and idempotency key.",
+      );
+    const command = parsed.data;
+    const commandFingerprint = fingerprint(command);
+    return this.db.$transaction(async (tx) => {
+      await this.lockProject(tx, command.projectId);
+      await requireWrite(tx, actor, command.projectId);
+      const replay = await this.replay(
+        tx,
+        actor,
+        command.projectId,
+        "move_item",
+        command.idempotencyKey,
+        commandFingerprint,
+      );
+      if (replay) return replay;
+      const project = await tx.project.findUniqueOrThrow({
+        where: { id: command.projectId },
+      });
+      if (project.archivedAt)
+        throw DomainError.forbidden("The project is archived and read-only.");
+
+      // The project row lock makes this snapshot and every subsequent check
+      // authoritative until the topology mutation and its event both commit.
+      const records = await tx.workItem.findMany({
+        where: { projectId: project.id, archivedAt: null },
+        orderBy: [{ sortOrder: "asc" }, { id: "asc" }],
+      });
+      const byId = new Map(records.map((item) => [item.id, item]));
+      const current = byId.get(command.itemId);
+      if (!current) throw DomainError.notFound();
+      if (current.version !== command.expectedVersion) {
+        throw DomainError.conflict(
+          "VERSION_CONFLICT",
+          "This item moved or changed after you loaded it. Reload before moving it.",
+          {
+            currentVersion: current.version,
+            currentParentId: current.parentId,
+            currentSortOrder: current.sortOrder,
+          },
+        );
+      }
+
+      const destination = command.parentId ? byId.get(command.parentId) : null;
+      if (command.parentId && !destination) {
+        throw DomainError.notFound(
+          "The destination parent is unavailable in this project.",
+        );
+      }
+      const anchor = command.beforeSiblingId
+        ? byId.get(command.beforeSiblingId)
+        : null;
+      if (command.beforeSiblingId && !anchor) {
+        throw DomainError.notFound(
+          "The sibling anchor is unavailable in this project.",
+        );
+      }
+      if (anchor?.id === current.id) {
+        throw DomainError.validation(
+          "Choose another item as the sibling anchor.",
+        );
+      }
+      if (anchor && anchor.parentId !== command.parentId) {
+        throw DomainError.validation(
+          "The sibling anchor must already belong to the destination parent.",
+          { destinationParentId: command.parentId },
+        );
+      }
+
+      const visited = new Set<string>();
+      let ancestor = destination;
+      while (ancestor && !visited.has(ancestor.id)) {
+        if (ancestor.id === current.id) {
+          throw DomainError.conflict(
+            "TREE_CYCLE",
+            "An item cannot be moved beneath itself or one of its descendants.",
+            { itemId: current.id, destinationParentId: command.parentId },
+          );
+        }
+        visited.add(ancestor.id);
+        ancestor = ancestor.parentId
+          ? (byId.get(ancestor.parentId) ?? null)
+          : null;
+      }
+
+      const oldSiblings = records.filter(
+        (item) => item.id !== current.id && item.parentId === current.parentId,
+      );
+      const newSiblings = records.filter(
+        (item) => item.id !== current.id && item.parentId === command.parentId,
+      );
+      const insertionIndex = anchor
+        ? newSiblings.findIndex((item) => item.id === anchor.id)
+        : newSiblings.length;
+      newSiblings.splice(insertionIndex, 0, current);
+      const movedSortOrder =
+        (newSiblings.findIndex((item) => item.id === current.id) + 1) * 100;
+
+      const moved = await tx.workItem.update({
+        where: { id: current.id },
+        data: {
+          parentId: command.parentId,
+          sortOrder: movedSortOrder,
+          version: { increment: 1 },
+          updatedById: actor.id,
+        },
+      });
+      const resequence = async (siblings: typeof records) => {
+        for (const [index, sibling] of siblings.entries()) {
+          const sortOrder = (index + 1) * 100;
+          if (sibling.id === current.id || sibling.sortOrder === sortOrder)
+            continue;
+          await tx.workItem.update({
+            where: { id: sibling.id },
+            data: { sortOrder },
+          });
+        }
+      };
+      if (current.parentId !== command.parentId) await resequence(oldSiblings);
+      await resequence(newSiblings);
+
+      const affectedParentIds = [
+        ...new Set(
+          [current.parentId, command.parentId].filter(
+            (id): id is string => id !== null,
+          ),
+        ),
+      ];
+      const affectedParents = await this.mapItems(
+        tx,
+        project.key,
+        await Promise.all(
+          affectedParentIds.map((id) => this.record(tx, project.id, id)),
+        ),
+      );
+      const correlationId = randomUUID();
+      const sequence = await this.nextEvent(tx, project.id);
+      await tx.auditEvent.create({
+        data: {
+          projectId: project.id,
+          sequence,
+          actorId: actor.id,
+          operation: "move_item",
+          itemId: current.id,
+          correlationId,
+          data: {
+            before: {
+              parentId: current.parentId,
+              sortOrder: current.sortOrder,
+              version: current.version,
+            },
+            after: {
+              parentId: moved.parentId,
+              sortOrder: moved.sortOrder,
+              version: moved.version,
+            },
+            beforeSiblingId: command.beforeSiblingId,
+            affectedParentIds,
+            oldSiblingIds: oldSiblings.map((item) => item.id),
+            newSiblingIds: newSiblings.map((item) => item.id),
+          },
+        },
+      });
+      const result: CommandResult = {
+        data: (
+          await this.mapItems(tx, project.key, [
+            await this.record(tx, project.id, current.id),
+          ])
+        )[0],
+        affectedParents,
+        correlationId,
+      };
+      await tx.commandReceipt.create({
+        data: {
+          projectId: project.id,
+          principalId: actor.id,
+          command: "move_item",
           key: command.idempotencyKey,
           fingerprint: commandFingerprint,
           result: result as unknown as Prisma.InputJsonValue,

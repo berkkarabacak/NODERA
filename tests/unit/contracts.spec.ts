@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   createItemSchema,
   getSubtreeSchema,
+  moveItemSchema,
   updateItemSchema,
 } from "@nodera/contracts";
 
@@ -55,5 +56,38 @@ describe("M1 shared contracts", () => {
         projectId: "10000000-0000-4000-8000-000000000001",
       }).depth,
     ).toBe(1);
+  });
+});
+
+describe("M2.01 ordered move contract", () => {
+  it("accepts a root move and defaults the sibling anchor to append", () => {
+    const result = moveItemSchema.parse({
+      projectId: "10000000-0000-4000-8000-000000000001",
+      itemId: "10000000-0000-4000-8000-000000000002",
+      parentId: null,
+      expectedVersion: 1,
+      idempotencyKey: "00000000-0000-4000-8000-000000000010",
+    });
+    expect(result.parentId).toBeNull();
+    expect(result.beforeSiblingId).toBeNull();
+  });
+
+  it("requires a destination, valid anchor, and optimistic version", () => {
+    const command = {
+      projectId: "10000000-0000-4000-8000-000000000001",
+      itemId: "10000000-0000-4000-8000-000000000002",
+      beforeSiblingId: "not-a-uuid",
+      expectedVersion: 0,
+      idempotencyKey: "00000000-0000-4000-8000-000000000010",
+    };
+    expect(moveItemSchema.safeParse(command).success).toBe(false);
+    expect(
+      moveItemSchema.safeParse({
+        ...command,
+        parentId: null,
+        beforeSiblingId: null,
+        expectedVersion: 1,
+      }).success,
+    ).toBe(true);
   });
 });

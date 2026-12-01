@@ -31,7 +31,7 @@ export class DomainError extends Error {
   }
 
   static conflict(
-    code: "VERSION_CONFLICT" | "IDEMPOTENCY_CONFLICT",
+    code: "VERSION_CONFLICT" | "IDEMPOTENCY_CONFLICT" | "TREE_CYCLE",
     message: string,
     details?: Record<string, unknown>,
   ) {

@@ -41,6 +41,17 @@ export const updateItemSchema = z.object({
   idempotencyKey: idempotencyKeySchema,
 });
 
+export const moveItemSchema = z.object({
+  projectId: idSchema,
+  itemId: idSchema,
+  parentId: idSchema.nullable(),
+  beforeSiblingId: idSchema.nullable().default(null),
+  expectedVersion: z.number().int().positive(),
+  idempotencyKey: idempotencyKeySchema,
+});
+
+export type MoveItemInput = z.infer<typeof moveItemSchema>;
+
 export const getItemSchema = z.object({
   projectId: idSchema,
   itemId: idSchema,
