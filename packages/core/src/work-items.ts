@@ -12,9 +12,11 @@ import {
   moveItemSchema,
   promoteChildrenSchema,
   restoreItemsSchema,
+  transitionItemSchema,
   updateItemSchema,
   validateUtf8DescriptionSize,
   type GetSubtreeInput,
+  type ItemTransitionDto,
   type WorkItemDto,
 } from "@nodera/contracts";
 import { Prisma, type PrismaClient } from "@nodera/db";
@@ -101,12 +103,29 @@ export class WorkItemService {
           );
       }
       const workflow = await tx.workflow.findFirst({
-        where: { projectId: project.id, isDefault: true },
-        include: { statuses: { where: { category: "todo" } } },
+        where: {
+          projectId: project.id,
+          ...(command.workflowId
+            ? { id: command.workflowId }
+            : { isDefault: true }),
+        },
+        include: { statuses: true },
       });
-      const entryStatus = workflow?.statuses[0];
-      if (!workflow || !entryStatus)
-        throw new Error(`Project ${project.id} has no default to-do status.`);
+      if (!workflow)
+        throw DomainError.notFound("The selected workflow is unavailable.");
+      const entryStatus = workflow.statuses.find(
+        (status) => status.id === workflow.entryTodoStatusId,
+      );
+      if (!entryStatus)
+        throw DomainError.validation(
+          "The selected workflow needs a to-do entry status before it can accept items.",
+          { reasonCode: "WORKFLOW_NOT_READY" },
+        );
+      if (command.statusId && command.statusId !== entryStatus.id)
+        throw DomainError.validation(
+          "A new item must use the selected workflow's to-do entry status.",
+          { reasonCode: "INVALID_ENTRY_STATUS", entryStatusId: entryStatus.id },
+        );
       const [{ max }] = await tx.workItem
         .aggregate({
           where: { projectId: project.id, parentId: command.parentId },
@@ -168,7 +187,247 @@ export class WorkItemService {
     });
   }
 
+  async getTransitions(actor: Actor, projectId: string, itemId: string) {
+    const access = await requireRead(this.db, actor, projectId);
+    const project = await this.db.project.findUniqueOrThrow({
+      where: { id: projectId },
+    });
+    const current = await this.record(this.db, projectId, itemId, true);
+    const workflow = await this.db.workflow.findFirst({
+      where: { id: current.workflowId, projectId },
+      include: {
+        statuses: {
+          orderBy: [{ position: "asc" }, { name: "asc" }, { id: "asc" }],
+        },
+      },
+    });
+    if (!workflow) throw DomainError.notFound();
+    const edges = await this.db.transition.findMany({
+      where: { workflowId: workflow.id, fromStatusId: current.statusId },
+    });
+    const transitions: ItemTransitionDto[] = workflow.statuses
+      .filter((status) => status.id !== current.statusId)
+      .map((status) => {
+        const edge =
+          edges.find((candidate) => candidate.toStatusId === status.id) ?? null;
+        return {
+          status: {
+            id: status.id,
+            workflowId: status.workflowId,
+            name: status.name,
+            category:
+              status.category as ItemTransitionDto["status"]["category"],
+            position: status.position,
+          },
+          action: edge?.action as ItemTransitionDto["action"],
+          allowed: !this.disabledReason(
+            access,
+            project,
+            current,
+            edge,
+            current.status,
+            status,
+          ),
+          reasonCode: this.disabledReason(
+            access,
+            project,
+            current,
+            edge,
+            current.status,
+            status,
+          ),
+        };
+      });
+    return { itemId, workflowId: workflow.id, transitions };
+  }
+
+  async transitionItem(actor: Actor, input: unknown): Promise<CommandResult> {
+    const parsed = transitionItemSchema.safeParse(input);
+    if (!parsed.success)
+      throw DomainError.validation(
+        "Provide an item, destination status, current version, and idempotency key.",
+      );
+    const command = parsed.data;
+    const commandFingerprint = fingerprint(command);
+    return this.db.$transaction(async (tx) => {
+      await this.lockProject(tx, command.projectId);
+      const access = await requireWrite(tx, actor, command.projectId);
+      const replay = await this.replay(
+        tx,
+        actor,
+        command.projectId,
+        "transition_item",
+        command.idempotencyKey,
+        commandFingerprint,
+      );
+      if (replay) return replay;
+      const project = await tx.project.findUniqueOrThrow({
+        where: { id: command.projectId },
+      });
+      if (project.archivedAt)
+        throw DomainError.forbidden("The project is archived and read-only.", {
+          reasonCode: "PROJECT_ARCHIVED",
+        });
+      const current = await this.record(
+        tx,
+        command.projectId,
+        command.itemId,
+        true,
+      );
+      if (current.archivedAt)
+        throw DomainError.conflict(
+          "ARCHIVE_STATE_CONFLICT",
+          "An archived item is read-only. Restore it before changing its status.",
+          { reasonCode: "ITEM_ARCHIVED" },
+        );
+      if (current.version !== command.expectedVersion)
+        throw DomainError.conflict(
+          "VERSION_CONFLICT",
+          "This item changed after you loaded it. Reload before requesting a transition.",
+          {
+            currentVersion: current.version,
+            currentStatusId: current.statusId,
+            currentStatus: current.status.name,
+          },
+        );
+      const workflow = await tx.workflow.findFirst({
+        where: { id: current.workflowId, projectId: project.id },
+        include: { statuses: true },
+      });
+      if (!workflow) throw DomainError.notFound();
+      const destination = workflow.statuses.find(
+        (status) => status.id === command.toStatusId,
+      );
+      const edge = destination
+        ? await tx.transition.findFirst({
+            where: {
+              workflowId: workflow.id,
+              fromStatusId: current.statusId,
+              toStatusId: destination.id,
+            },
+          })
+        : null;
+      const reasonCode = this.disabledReason(
+        access,
+        project,
+        current,
+        edge,
+        current.status,
+        destination,
+      );
+      if (reasonCode === "REVIEW_REQUIRED")
+        throw DomainError.conflict(
+          "REVIEW_REQUIRED",
+          "This action requires the evidence or independent-review command arriving in M5.",
+          { reasonCode },
+        );
+      if (reasonCode === "FORBIDDEN")
+        throw DomainError.forbidden(
+          "Your project role is not allowed to use this transition.",
+          { reasonCode },
+        );
+      if (reasonCode === "ARCHIVE_STATE_CONFLICT")
+        throw DomainError.conflict(
+          "ARCHIVE_STATE_CONFLICT",
+          "Archived work is read-only.",
+          { reasonCode },
+        );
+      if (reasonCode)
+        throw DomainError.validation(
+          "There is no directed transition from the current status to this destination.",
+          { reasonCode },
+        );
+      if (!destination || !edge) throw DomainError.notFound();
+
+      const item = await tx.workItem.update({
+        where: { id: current.id },
+        data: {
+          statusId: destination.id,
+          version: { increment: 1 },
+          updatedById: actor.id,
+        },
+      });
+      const correlationId = randomUUID();
+      const sequence = await this.nextEvent(tx, project.id);
+      await tx.auditEvent.create({
+        data: {
+          projectId: project.id,
+          sequence,
+          actorId: actor.id,
+          operation: "transition_item",
+          itemId: item.id,
+          correlationId,
+          data: {
+            workflow: { id: workflow.id, name: workflow.name },
+            action: edge.action,
+            before: {
+              statusId: current.statusId,
+              status: current.status.name,
+              version: current.version,
+            },
+            after: {
+              statusId: destination.id,
+              status: destination.name,
+              version: item.version,
+            },
+          },
+        },
+      });
+      const result = {
+        data: (
+          await this.mapItems(tx, project.key, [
+            await this.record(tx, project.id, item.id),
+          ])
+        )[0],
+        correlationId,
+      };
+      await tx.commandReceipt.create({
+        data: {
+          projectId: project.id,
+          principalId: actor.id,
+          command: "transition_item",
+          key: command.idempotencyKey,
+          fingerprint: commandFingerprint,
+          result: result as unknown as Prisma.InputJsonValue,
+          correlationId,
+        },
+      });
+      return result;
+    });
+  }
+
+  private disabledReason(
+    access: any,
+    project: any,
+    item: ItemRecord,
+    edge: any,
+    fromStatus: any,
+    toStatus: any,
+  ): string | null {
+    if (project.archivedAt || item.archivedAt) return "ARCHIVE_STATE_CONFLICT";
+    if (!access.canWrite) return "FORBIDDEN";
+    if (!edge || !toStatus) return "TRANSITION_NOT_ALLOWED";
+    if (!edge.allowedRoles.includes(access.role)) return "FORBIDDEN";
+    if (
+      ["submit", "accept", "requestChanges"].includes(edge.action) ||
+      toStatus.category === "review" ||
+      (fromStatus.category === "review" &&
+        ["active", "done"].includes(toStatus.category))
+    )
+      return "REVIEW_REQUIRED";
+    return null;
+  }
+
   async updateItem(actor: Actor, input: unknown): Promise<CommandResult> {
+    if (
+      typeof input === "object" &&
+      input !== null &&
+      ("statusId" in input || "workflowId" in input)
+    )
+      throw DomainError.validation(
+        "Use transition_item for status changes; update_item cannot edit workflow state.",
+        { reasonCode: "STATUS_EDIT_REQUIRES_TRANSITION" },
+      );
     const parsed = updateItemSchema.safeParse(input);
     if (!parsed.success)
       throw DomainError.validation(
@@ -1274,6 +1533,8 @@ export class WorkItemService {
       depth: 0,
       title: item.title,
       description: item.description,
+      workflowId: item.workflowId,
+      statusId: item.statusId,
       status: item.status.name,
       statusCategory: item.status.category,
       version: item.version,

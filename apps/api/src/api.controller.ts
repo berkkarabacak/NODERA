@@ -9,7 +9,7 @@ import {
   Query,
   Req,
 } from "@nestjs/common";
-import { ProjectService, WorkItemService } from "@nodera/core";
+import { ProjectService, WorkItemService, WorkflowService } from "@nodera/core";
 import { AuthService, type AuthenticatedRequest } from "./auth.js";
 
 @Controller()
@@ -18,6 +18,7 @@ export class ApiController {
     private readonly auth: AuthService,
     private readonly projects: ProjectService,
     private readonly workItems: WorkItemService,
+    private readonly workflows: WorkflowService,
   ) {}
 
   @Post("api/v1/auth/oidc")
@@ -85,6 +86,14 @@ export class ApiController {
     return this.projects.addMember(request.actor, projectId, body);
   }
 
+  @Get("api/v1/projects/:projectId/workflows")
+  listWorkflows(
+    @Req() request: AuthenticatedRequest,
+    @Param("projectId") projectId: string,
+  ) {
+    return this.workflows.listWorkflows(request.actor, projectId);
+  }
+
   @Get("api/v1/projects/:projectId/tree")
   tree(
     @Req() request: AuthenticatedRequest,
@@ -121,6 +130,15 @@ export class ApiController {
     return this.workItems.getItem(request.actor, projectId, itemId);
   }
 
+  @Get("api/v1/projects/:projectId/items/:itemId/transitions")
+  transitions(
+    @Req() request: AuthenticatedRequest,
+    @Param("projectId") projectId: string,
+    @Param("itemId") itemId: string,
+  ) {
+    return this.workItems.getTransitions(request.actor, projectId, itemId);
+  }
+
   @HttpCode(200)
   @Post("api/v1/projects/:projectId/commands/create_item")
   createItem(
@@ -142,6 +160,71 @@ export class ApiController {
     @Body() body: unknown,
   ) {
     return this.workItems.updateItem(request.actor, {
+      ...(body as object),
+      projectId,
+    });
+  }
+
+  @HttpCode(200)
+  @Post("api/v1/projects/:projectId/commands/transition_item")
+  transitionItem(
+    @Req() request: AuthenticatedRequest,
+    @Param("projectId") projectId: string,
+    @Body() body: unknown,
+  ) {
+    return this.workItems.transitionItem(request.actor, {
+      ...(body as object),
+      projectId,
+    });
+  }
+
+  @HttpCode(200)
+  @Post("api/v1/projects/:projectId/commands/create_workflow")
+  createWorkflow(
+    @Req() request: AuthenticatedRequest,
+    @Param("projectId") projectId: string,
+    @Body() body: unknown,
+  ) {
+    return this.workflows.createWorkflow(request.actor, {
+      ...(body as object),
+      projectId,
+    });
+  }
+
+  @HttpCode(200)
+  @Post("api/v1/projects/:projectId/commands/create_workflow_status")
+  createWorkflowStatus(
+    @Req() request: AuthenticatedRequest,
+    @Param("projectId") projectId: string,
+    @Body() body: unknown,
+  ) {
+    return this.workflows.createStatus(request.actor, {
+      ...(body as object),
+      projectId,
+    });
+  }
+
+  @HttpCode(200)
+  @Post("api/v1/projects/:projectId/commands/create_workflow_transition")
+  createWorkflowTransition(
+    @Req() request: AuthenticatedRequest,
+    @Param("projectId") projectId: string,
+    @Body() body: unknown,
+  ) {
+    return this.workflows.createTransition(request.actor, {
+      ...(body as object),
+      projectId,
+    });
+  }
+
+  @HttpCode(200)
+  @Post("api/v1/projects/:projectId/commands/update_workflow")
+  updateWorkflow(
+    @Req() request: AuthenticatedRequest,
+    @Param("projectId") projectId: string,
+    @Body() body: unknown,
+  ) {
+    return this.workflows.updateWorkflow(request.actor, {
       ...(body as object),
       projectId,
     });

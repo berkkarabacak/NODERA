@@ -2,12 +2,15 @@ import { describe, expect, it } from "vitest";
 import {
   archiveItemsSchema,
   createItemSchema,
+  createWorkflowTransitionSchema,
   getSubtreeSchema,
   moveItemSchema,
   projectArchiveSchema,
   promoteChildrenSchema,
   restoreItemsSchema,
+  transitionItemSchema,
   updateItemSchema,
+  updateWorkflowSchema,
 } from "@nodera/contracts";
 
 describe("M1 shared contracts", () => {
@@ -173,5 +176,86 @@ describe("M2.02 hierarchy and archive contracts", () => {
         idempotencyKey: ids.idempotencyKey,
       }).projectId,
     ).toBe(ids.projectId);
+  });
+});
+
+describe("M2.03 workflow and transition contracts", () => {
+  const ids = {
+    projectId: "10000000-0000-4000-8000-000000000001",
+    itemId: "10000000-0000-4000-8000-000000000002",
+    workflowId: "10000000-0000-4000-8000-000000000003",
+    fromStatusId: "10000000-0000-4000-8000-000000000004",
+    toStatusId: "10000000-0000-4000-8000-000000000005",
+    idempotencyKey: "00000000-0000-4000-8000-000000000010",
+  };
+
+  it("accepts explicit creation workflow and entry status without changing defaults", () => {
+    const command = {
+      projectId: ids.projectId,
+      title: "Workflow-selected item",
+      idempotencyKey: ids.idempotencyKey,
+    };
+    expect(createItemSchema.parse(command)).not.toHaveProperty("workflowId");
+    expect(
+      createItemSchema.parse({
+        ...command,
+        workflowId: ids.workflowId,
+        statusId: ids.fromStatusId,
+      }),
+    ).toMatchObject({ workflowId: ids.workflowId, statusId: ids.fromStatusId });
+  });
+
+  it("rejects direct workflow fields and unknown fields on update_item", () => {
+    expect(
+      updateItemSchema.safeParse({
+        projectId: ids.projectId,
+        itemId: ids.itemId,
+        title: "Direct status edit",
+        statusId: ids.toStatusId,
+        expectedVersion: 1,
+        idempotencyKey: ids.idempotencyKey,
+      }).success,
+    ).toBe(false);
+  });
+
+  it("requires one direct destination and optimistic version for a transition", () => {
+    expect(
+      transitionItemSchema.parse({
+        projectId: ids.projectId,
+        itemId: ids.itemId,
+        toStatusId: ids.toStatusId,
+        expectedVersion: 2,
+        idempotencyKey: ids.idempotencyKey,
+      }).toStatusId,
+    ).toBe(ids.toStatusId);
+    expect(
+      transitionItemSchema.safeParse({
+        projectId: ids.projectId,
+        itemId: ids.itemId,
+        toStatusId: ids.toStatusId,
+        expectedVersion: 0,
+        idempotencyKey: ids.idempotencyKey,
+      }).success,
+    ).toBe(false);
+  });
+
+  it("defaults an ordinary edge to all write roles and validates entries", () => {
+    const edge = createWorkflowTransitionSchema.parse({
+      projectId: ids.projectId,
+      workflowId: ids.workflowId,
+      fromStatusId: ids.fromStatusId,
+      toStatusId: ids.toStatusId,
+      idempotencyKey: ids.idempotencyKey,
+    });
+    expect(edge.action).toBeNull();
+    expect(edge.allowedRoles).toEqual(["owner", "admin", "member", "agent"]);
+    expect(
+      updateWorkflowSchema.safeParse({
+        projectId: ids.projectId,
+        workflowId: ids.workflowId,
+        entryTodoStatusId: "not-a-uuid",
+        idempotencyKey: ids.idempotencyKey,
+      }).success,
+    ).toBe(false);
   });
 });

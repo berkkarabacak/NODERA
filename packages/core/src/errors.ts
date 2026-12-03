@@ -18,8 +18,9 @@ export class DomainError extends Error {
 
   static forbidden(
     message = "You do not have permission to perform this action.",
+    details?: Record<string, unknown>,
   ) {
-    return new DomainError("FORBIDDEN", message, 403);
+    return new DomainError("FORBIDDEN", message, 403, false, details);
   }
 
   static notFound(message = "The requested record is unavailable.") {
@@ -36,7 +37,8 @@ export class DomainError extends Error {
       | "IDEMPOTENCY_CONFLICT"
       | "TREE_CYCLE"
       | "CURSOR_EXPIRED"
-      | "ARCHIVE_STATE_CONFLICT",
+      | "ARCHIVE_STATE_CONFLICT"
+      | "REVIEW_REQUIRED",
     message: string,
     details?: Record<string, unknown>,
   ) {

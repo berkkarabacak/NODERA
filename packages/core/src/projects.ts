@@ -119,18 +119,29 @@ export class ProjectService {
         });
         statuses.set(definition[1], status.id);
       }
-      for (const [from, to] of [
-        ["todo", "active"],
-        ["active", "review"],
-        ["review", "active"],
-        ["review", "done"],
-        ["done", "todo"],
+      await tx.workflow.update({
+        where: { id: workflow.id },
+        data: {
+          entryTodoStatusId: statuses.get("todo"),
+          entryActiveStatusId: statuses.get("active"),
+          entryReviewStatusId: statuses.get("review"),
+          entryDoneStatusId: statuses.get("done"),
+        },
+      });
+      for (const [from, to, action] of [
+        ["todo", "active", "start"],
+        ["active", "review", "submit"],
+        ["review", "active", "requestChanges"],
+        ["review", "done", "accept"],
+        ["done", "todo", "reopen"],
       ] as const) {
         await tx.transition.create({
           data: {
             workflowId: workflow.id,
             fromStatusId: statuses.get(from)!,
             toStatusId: statuses.get(to)!,
+            action,
+            allowedRoles: ["owner", "admin", "member", "agent"],
           },
         });
       }

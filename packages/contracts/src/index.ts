@@ -10,6 +10,7 @@ export const ERROR_CODES = [
   "TREE_CYCLE",
   "CURSOR_EXPIRED",
   "ARCHIVE_STATE_CONFLICT",
+  "REVIEW_REQUIRED",
 ] as const;
 
 export type ErrorCode = (typeof ERROR_CODES)[number];
@@ -32,16 +33,20 @@ export const createItemSchema = z.object({
   parentId: idSchema.nullable().default(null),
   title: titleSchema,
   description: z.string().max(65_536).default(""),
+  workflowId: idSchema.optional(),
+  statusId: idSchema.optional(),
   idempotencyKey: idempotencyKeySchema,
 });
 
-export const updateItemSchema = z.object({
-  projectId: idSchema,
-  itemId: idSchema,
-  title: titleSchema,
-  expectedVersion: z.number().int().positive(),
-  idempotencyKey: idempotencyKeySchema,
-});
+export const updateItemSchema = z
+  .object({
+    projectId: idSchema,
+    itemId: idSchema,
+    title: titleSchema,
+    expectedVersion: z.number().int().positive(),
+    idempotencyKey: idempotencyKeySchema,
+  })
+  .strict();
 
 export const moveItemSchema = z.object({
   projectId: idSchema,
@@ -53,6 +58,79 @@ export const moveItemSchema = z.object({
 });
 
 export type MoveItemInput = z.infer<typeof moveItemSchema>;
+
+export const statusCategorySchema = z.enum([
+  "todo",
+  "active",
+  "review",
+  "done",
+]);
+export const workflowRoleSchema = z.enum(["owner", "admin", "member", "agent"]);
+export const workflowActionSchema = z.enum([
+  "start",
+  "submit",
+  "accept",
+  "requestChanges",
+  "reopen",
+]);
+export const workflowNameSchema = z.string().trim().min(1).max(120);
+export const defaultTransitionRoles = [
+  "owner",
+  "admin",
+  "member",
+  "agent",
+] as const;
+
+export const createWorkflowSchema = z.object({
+  projectId: idSchema,
+  name: workflowNameSchema,
+  idempotencyKey: idempotencyKeySchema,
+});
+
+export const createWorkflowStatusSchema = z.object({
+  projectId: idSchema,
+  workflowId: idSchema,
+  name: workflowNameSchema,
+  category: statusCategorySchema,
+  position: z.number().int().min(0).max(1_000_000),
+  idempotencyKey: idempotencyKeySchema,
+});
+
+export const createWorkflowTransitionSchema = z.object({
+  projectId: idSchema,
+  workflowId: idSchema,
+  fromStatusId: idSchema,
+  toStatusId: idSchema,
+  action: workflowActionSchema.nullable().default(null),
+  allowedRoles: z
+    .array(workflowRoleSchema)
+    .min(1)
+    .default([...defaultTransitionRoles]),
+  idempotencyKey: idempotencyKeySchema,
+});
+
+export const updateWorkflowSchema = z
+  .object({
+    projectId: idSchema,
+    workflowId: idSchema,
+    name: workflowNameSchema.optional(),
+    entryTodoStatusId: idSchema.nullable().optional(),
+    entryActiveStatusId: idSchema.nullable().optional(),
+    entryReviewStatusId: idSchema.nullable().optional(),
+    entryDoneStatusId: idSchema.nullable().optional(),
+    isDefault: z.boolean().optional(),
+    executionEnabled: z.boolean().optional(),
+    idempotencyKey: idempotencyKeySchema,
+  })
+  .strict();
+
+export const transitionItemSchema = z.object({
+  projectId: idSchema,
+  itemId: idSchema,
+  toStatusId: idSchema,
+  expectedVersion: z.number().int().positive(),
+  idempotencyKey: idempotencyKeySchema,
+});
 
 const reasonSchema = z.string().trim().min(1).max(2000);
 
@@ -117,6 +195,10 @@ export type GetSubtreeInput = z.infer<typeof getSubtreeSchema>;
 export type PromoteChildrenInput = z.infer<typeof promoteChildrenSchema>;
 export type ArchiveItemsInput = z.infer<typeof archiveItemsSchema>;
 export type RestoreItemsInput = z.infer<typeof restoreItemsSchema>;
+export type TransitionItemInput = z.infer<typeof transitionItemSchema>;
+export type StatusCategory = z.infer<typeof statusCategorySchema>;
+export type WorkflowRole = z.infer<typeof workflowRoleSchema>;
+export type WorkflowAction = z.infer<typeof workflowActionSchema>;
 
 export interface ProjectDto {
   id: string;
@@ -127,6 +209,44 @@ export interface ProjectDto {
   archivedAt: string | null;
   role: string;
   permissions: { canWrite: boolean; canAdminister: boolean };
+}
+
+export interface WorkflowStatusDto {
+  id: string;
+  workflowId: string;
+  name: string;
+  category: StatusCategory;
+  position: number;
+}
+
+export interface WorkflowTransitionDto {
+  id: string;
+  workflowId: string;
+  fromStatusId: string;
+  toStatusId: string;
+  action: WorkflowAction | null;
+  allowedRoles: WorkflowRole[];
+}
+
+export interface WorkflowDto {
+  id: string;
+  projectId: string;
+  name: string;
+  isDefault: boolean;
+  executionEnabled: boolean;
+  entryTodoStatusId: string | null;
+  entryActiveStatusId: string | null;
+  entryReviewStatusId: string | null;
+  entryDoneStatusId: string | null;
+  statuses: WorkflowStatusDto[];
+  transitions: WorkflowTransitionDto[];
+}
+
+export interface ItemTransitionDto {
+  status: WorkflowStatusDto;
+  action: WorkflowAction | null;
+  allowed: boolean;
+  reasonCode: string | null;
 }
 
 export interface WorkItemDto {
@@ -140,6 +260,8 @@ export interface WorkItemDto {
   depth: number;
   title: string;
   description: string;
+  workflowId: string;
+  statusId: string;
   status: string;
   statusCategory: string;
   version: number;

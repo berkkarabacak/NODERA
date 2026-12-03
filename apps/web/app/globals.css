@@ -447,3 +447,138 @@ h2 {
     flex-wrap: wrap;
   }
 }
+
+select {
+  font: inherit;
+}
+select:focus-visible {
+  outline: 3px solid #7aaef0;
+  outline-offset: 2px;
+}
+.field select {
+  border: 1px solid #cfd6e0;
+  border-radius: 6px;
+  padding: 12px;
+  max-width: 620px;
+  background: white;
+}
+.inline-form {
+  display: flex;
+  align-items: end;
+  gap: 16px;
+}
+.inline-form .field {
+  flex: 1;
+}
+.workflow-picker {
+  max-width: 620px;
+}
+.settings-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px;
+}
+.settings-panel {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 24px;
+  min-width: 0;
+}
+.settings-panel h2 {
+  margin-top: 0;
+}
+.settings-wide {
+  grid-column: 1 / -1;
+}
+.check-field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 14px 0;
+}
+.configuration-list {
+  list-style: none;
+  padding: 0;
+  margin: 0 0 24px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.configuration-list li {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 10px 12px;
+  border-top: 1px solid var(--line);
+}
+.configuration-list li:first-child {
+  border-top: 0;
+}
+.configuration-list li span {
+  color: var(--muted);
+  font-size: 12px;
+}
+.transition-form {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0 16px;
+}
+.transition-form fieldset {
+  border: 0;
+  padding: 0;
+  margin: 20px 0;
+}
+.role-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 14px;
+}
+.transition-form > .button {
+  justify-self: start;
+}
+.item-transitions {
+  border-top: 1px solid var(--line);
+  margin-top: 24px;
+  padding-top: 4px;
+}
+.transition-current {
+  max-width: 520px;
+}
+.transition-options {
+  display: grid;
+  gap: 8px;
+  margin: 18px 0 24px;
+}
+.transition-choice {
+  display: grid;
+  grid-template-columns: minmax(150px, 1fr) minmax(190px, auto) auto;
+  align-items: center;
+  gap: 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 10px 12px;
+}
+.transition-choice strong,
+.transition-choice .help {
+  display: block;
+}
+.reason-code {
+  color: var(--muted);
+  font-family: ui-monospace, monospace;
+  font-size: 11px;
+}
+@media (max-width: 900px) {
+  .settings-grid,
+  .transition-form {
+    grid-template-columns: 1fr;
+  }
+  .settings-wide {
+    grid-column: auto;
+  }
+  .transition-choice {
+    grid-template-columns: 1fr;
+  }
+  .inline-form {
+    align-items: stretch;
+    flex-direction: column;
+  }
+}

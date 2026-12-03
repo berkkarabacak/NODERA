@@ -271,7 +271,10 @@ export function TreeClient({
           </Link>{" "}
           <span className="muted">· {project.key} project</span>
         </div>
-        <div>
+        <div className="row-actions">
+          <Link className="button" href={`/p/${project.id}/settings`}>
+            Workflow settings
+          </Link>
           {canWrite ? (
             <button
               className="button primary"
