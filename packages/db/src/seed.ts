@@ -126,22 +126,33 @@ async function main() {
       create: { id, workflowId: workflow.id, name, category, position: index },
     });
   }
+  await db.workflow.update({
+    where: { id: workflow.id },
+    data: {
+      entryTodoStatusId: statusIds.get("todo"),
+      entryActiveStatusId: statusIds.get("active"),
+      entryReviewStatusId: statusIds.get("review"),
+      entryDoneStatusId: statusIds.get("done"),
+    },
+  });
   const edges = [
-    ["todo", "active"],
-    ["active", "review"],
-    ["review", "active"],
-    ["review", "done"],
-    ["done", "todo"],
+    ["todo", "active", "start"],
+    ["active", "review", "submit"],
+    ["review", "active", "requestChanges"],
+    ["review", "done", "accept"],
+    ["done", "todo", "reopen"],
   ] as const;
-  for (const [index, [from, to]] of edges.entries()) {
+  for (const [index, [from, to, action]] of edges.entries()) {
     await db.transition.upsert({
       where: { id: `70000000-0000-4000-8000-00000000000${index + 1}` },
-      update: {},
+      update: { action, allowedRoles: ["owner", "admin", "member", "agent"] },
       create: {
         id: `70000000-0000-4000-8000-00000000000${index + 1}`,
         workflowId: workflow.id,
         fromStatusId: statusIds.get(from)!,
         toStatusId: statusIds.get(to)!,
+        action,
+        allowedRoles: ["owner", "admin", "member", "agent"],
       },
     });
   }

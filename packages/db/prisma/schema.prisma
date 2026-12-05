@@ -18,22 +18,23 @@ model Workspace {
 }
 
 model Project {
-  id               String          @id @default(uuid()) @db.Uuid
-  workspaceId      String          @map("workspace_id") @db.Uuid
-  key              String
-  name             String
-  timeZone         String          @default("UTC") @map("time_zone")
-  nextItemNumber   Int             @default(1) @map("next_item_number")
-  nextEventSequence BigInt         @default(1) @map("next_event_sequence")
-  archivedAt       DateTime?       @map("archived_at") @db.Timestamptz(6)
-  createdAt        DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt        DateTime        @updatedAt @map("updated_at") @db.Timestamptz(6)
-  workspace        Workspace       @relation(fields: [workspaceId], references: [id], onDelete: Restrict)
-  memberships      Membership[]
-  workflows        Workflow[]
-  workItems        WorkItem[]
-  receipts         CommandReceipt[]
-  auditEvents      AuditEvent[]
+  id                String           @id @default(uuid()) @db.Uuid
+  workspaceId       String           @map("workspace_id") @db.Uuid
+  key               String
+  name              String
+  timeZone          String           @default("UTC") @map("time_zone")
+  nextItemNumber    Int              @default(1) @map("next_item_number")
+  nextEventSequence BigInt           @default(1) @map("next_event_sequence")
+  archivedAt        DateTime?        @map("archived_at") @db.Timestamptz(6)
+  createdAt         DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime         @updatedAt @map("updated_at") @db.Timestamptz(6)
+  workspace         Workspace        @relation(fields: [workspaceId], references: [id], onDelete: Restrict)
+  memberships       Membership[]
+  workflows         Workflow[]
+  workItems         WorkItem[]
+  receipts          CommandReceipt[]
+  auditEvents       AuditEvent[]
+  fieldDefinitions  FieldDefinition[]
 
   @@unique([workspaceId, key])
   @@unique([workspaceId, id])
@@ -41,14 +42,15 @@ model Project {
 }
 
 model Principal {
-  id          String       @id @default(uuid()) @db.Uuid
+  id          String               @id @default(uuid()) @db.Uuid
   kind        String
-  displayName String       @map("display_name")
+  displayName String               @map("display_name")
   issuer      String
   subject     String
-  revokedAt   DateTime?    @map("revoked_at") @db.Timestamptz(6)
-  createdAt   DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  revokedAt   DateTime?            @map("revoked_at") @db.Timestamptz(6)
+  createdAt   DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
   memberships Membership[]
+  fieldValues WorkItemFieldValue[]
 
   @@unique([issuer, subject])
   @@map("principal")
@@ -72,40 +74,48 @@ model Membership {
 }
 
 model Workflow {
-  id        String           @id @default(uuid()) @db.Uuid
-  projectId String           @map("project_id") @db.Uuid
-  name      String
-  isDefault Boolean          @default(false) @map("is_default")
-  project   Project          @relation(fields: [projectId], references: [id], onDelete: Restrict)
-  statuses  WorkflowStatus[]
-  workItems WorkItem[]
+  id                  String           @id @default(uuid()) @db.Uuid
+  projectId           String           @map("project_id") @db.Uuid
+  name                String
+  isDefault           Boolean          @default(false) @map("is_default")
+  entryTodoStatusId   String?          @map("entry_todo_status_id") @db.Uuid
+  entryActiveStatusId String?          @map("entry_active_status_id") @db.Uuid
+  entryReviewStatusId String?          @map("entry_review_status_id") @db.Uuid
+  entryDoneStatusId   String?          @map("entry_done_status_id") @db.Uuid
+  executionEnabled    Boolean          @default(false) @map("execution_enabled")
+  project             Project          @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  statuses            WorkflowStatus[]
+  workItems           WorkItem[]
 
   @@unique([projectId, name])
   @@map("workflow")
 }
 
 model WorkflowStatus {
-  id         String      @id @default(uuid()) @db.Uuid
-  workflowId String      @map("workflow_id") @db.Uuid
+  id         String       @id @default(uuid()) @db.Uuid
+  workflowId String       @map("workflow_id") @db.Uuid
   name       String
   category   String
   position   Int
-  workflow   Workflow    @relation(fields: [workflowId], references: [id], onDelete: Restrict)
+  workflow   Workflow     @relation(fields: [workflowId], references: [id], onDelete: Restrict)
   workItems  WorkItem[]
   fromEdges  Transition[] @relation("TransitionFrom")
   toEdges    Transition[] @relation("TransitionTo")
 
   @@unique([workflowId, name])
+  @@unique([workflowId, id])
   @@map("workflow_status")
 }
 
 model Transition {
-  id             String         @id @default(uuid()) @db.Uuid
-  workflowId     String         @map("workflow_id") @db.Uuid
-  fromStatusId   String         @map("from_status_id") @db.Uuid
-  toStatusId     String         @map("to_status_id") @db.Uuid
-  fromStatus     WorkflowStatus @relation("TransitionFrom", fields: [fromStatusId], references: [id], onDelete: Cascade)
-  toStatus       WorkflowStatus @relation("TransitionTo", fields: [toStatusId], references: [id], onDelete: Cascade)
+  id           String         @id @default(uuid()) @db.Uuid
+  workflowId   String         @map("workflow_id") @db.Uuid
+  fromStatusId String         @map("from_status_id") @db.Uuid
+  toStatusId   String         @map("to_status_id") @db.Uuid
+  action       String?
+  allowedRoles String[]       @default(["owner", "admin", "member", "agent"]) @map("allowed_roles")
+  fromStatus   WorkflowStatus @relation("TransitionFrom", fields: [workflowId, fromStatusId], references: [workflowId, id], onDelete: Cascade)
+  toStatus     WorkflowStatus @relation("TransitionTo", fields: [workflowId, toStatusId], references: [workflowId, id], onDelete: Cascade)
 
   @@unique([fromStatusId, toStatusId])
   @@index([workflowId])
@@ -113,33 +123,91 @@ model Transition {
 }
 
 model WorkItem {
-  id          String         @id @default(uuid()) @db.Uuid
-  projectId   String         @map("project_id") @db.Uuid
+  id          String               @id @default(uuid()) @db.Uuid
+  projectId   String               @map("project_id") @db.Uuid
   number      Int
-  parentId    String?        @map("parent_id") @db.Uuid
-  sortOrder   Int            @map("sort_order")
+  parentId    String?              @map("parent_id") @db.Uuid
+  sortOrder   Int                  @map("sort_order")
   title       String
-  description String         @default("")
-  workflowId  String         @map("workflow_id") @db.Uuid
-  statusId    String         @map("status_id") @db.Uuid
-  priority    String         @default("normal")
-  version     Int            @default(1)
-  createdById String         @map("created_by") @db.Uuid
-  updatedById String         @map("updated_by") @db.Uuid
-  createdAt   DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt   DateTime       @updatedAt @map("updated_at") @db.Timestamptz(6)
-  archivedAt  DateTime?      @map("archived_at") @db.Timestamptz(6)
-  project     Project        @relation(fields: [projectId], references: [id], onDelete: Restrict)
-  parent      WorkItem?      @relation("WorkItemHierarchy", fields: [parentId], references: [id], onDelete: Restrict)
-  children    WorkItem[]     @relation("WorkItemHierarchy")
-  workflow    Workflow       @relation(fields: [workflowId], references: [id], onDelete: Restrict)
-  status      WorkflowStatus @relation(fields: [statusId], references: [id], onDelete: Restrict)
+  description String               @default("")
+  workflowId  String               @map("workflow_id") @db.Uuid
+  statusId    String               @map("status_id") @db.Uuid
+  priority    String               @default("normal")
+  version     Int                  @default(1)
+  createdById String               @map("created_by") @db.Uuid
+  updatedById String               @map("updated_by") @db.Uuid
+  createdAt   DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime             @updatedAt @map("updated_at") @db.Timestamptz(6)
+  archivedAt  DateTime?            @map("archived_at") @db.Timestamptz(6)
+  project     Project              @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  parent      WorkItem?            @relation("WorkItemHierarchy", fields: [parentId], references: [id], onDelete: Restrict)
+  children    WorkItem[]           @relation("WorkItemHierarchy")
+  workflow    Workflow             @relation(fields: [workflowId], references: [id], onDelete: Restrict)
+  status      WorkflowStatus       @relation(fields: [statusId], references: [id], onDelete: Restrict)
+  fieldValues WorkItemFieldValue[]
 
   @@unique([projectId, id])
   @@unique([projectId, number])
   @@index([projectId, parentId, sortOrder, id])
   @@index([projectId, statusId])
   @@map("work_item")
+}
+
+model FieldDefinition {
+  id                   String               @id @default(uuid()) @db.Uuid
+  projectId            String               @map("project_id") @db.Uuid
+  name                 String
+  kind                 String
+  position             Int                  @default(0)
+  requiredOnTransition Boolean              @default(false) @map("required_on_transition")
+  createdAt            DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt            DateTime             @updatedAt @map("updated_at") @db.Timestamptz(6)
+  project              Project              @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  options              FieldOption[]
+  values               WorkItemFieldValue[]
+
+  @@unique([projectId, id])
+  @@unique([projectId, name])
+  @@map("field_definition")
+}
+
+model FieldOption {
+  id           String               @id @default(uuid()) @db.Uuid
+  projectId    String               @map("project_id") @db.Uuid
+  fieldId      String               @map("field_id") @db.Uuid
+  label        String
+  position     Int                  @default(0)
+  createdAt    DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime             @updatedAt @map("updated_at") @db.Timestamptz(6)
+  definition   FieldDefinition      @relation(fields: [projectId, fieldId], references: [projectId, id], onDelete: Restrict)
+  values       WorkItemFieldValue[]
+
+  @@unique([fieldId, id])
+  @@unique([projectId, fieldId, label])
+  @@index([projectId])
+  @@map("field_option")
+}
+
+model WorkItemFieldValue {
+  itemId       String          @map("item_id") @db.Uuid
+  fieldId      String          @map("field_id") @db.Uuid
+  projectId    String          @map("project_id") @db.Uuid
+  textValue    String?         @map("text_value") @db.Text
+  numberValue  Decimal?        @map("number_value") @db.Decimal
+  dateValue    DateTime?       @map("date_value") @db.Date
+  booleanValue Boolean?        @map("boolean_value")
+  memberId     String?         @map("member_id") @db.Uuid
+  optionId     String?         @map("option_id") @db.Uuid
+  item         WorkItem        @relation(fields: [projectId, itemId], references: [projectId, id], onDelete: Cascade)
+  definition   FieldDefinition @relation(fields: [projectId, fieldId], references: [projectId, id], onDelete: Restrict)
+  option       FieldOption?    @relation(fields: [fieldId, optionId], references: [fieldId, id], onDelete: Restrict)
+  member       Principal?      @relation(fields: [memberId], references: [id], onDelete: Restrict)
+
+  @@id([itemId, fieldId])
+  @@index([projectId, fieldId])
+  @@index([memberId])
+  @@index([optionId])
+  @@map("work_item_field_value")
 }
 
 model CommandReceipt {
@@ -172,4 +240,34 @@ model AuditEvent {
   @@id([projectId, sequence])
   @@index([projectId, itemId, sequence])
   @@map("audit_event")
+}
+
+model ArchiveBatch {
+  id                   String    @id @default(uuid()) @db.Uuid
+  projectId            String    @map("project_id") @db.Uuid
+  rootItemId           String    @map("root_item_id") @db.Uuid
+  kind                 String
+  reason               String
+  actorId              String    @map("actor_id") @db.Uuid
+  correlationId        String    @map("correlation_id") @db.Uuid
+  createdAt            DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  restoredAt           DateTime? @map("restored_at") @db.Timestamptz(6)
+  restoredById         String?   @map("restored_by") @db.Uuid
+  restoreCorrelationId String?   @map("restore_correlation_id") @db.Uuid
+
+  @@index([projectId, rootItemId])
+  @@map("archive_batch")
+}
+
+model ArchiveBatchItem {
+  batchId           String  @map("batch_id") @db.Uuid
+  projectId         String  @map("project_id") @db.Uuid
+  itemId            String  @map("item_id") @db.Uuid
+  wasArchived       Boolean @map("was_archived")
+  originalParentId  String? @map("original_parent_id") @db.Uuid
+  originalSortOrder Int     @map("original_sort_order")
+
+  @@id([batchId, itemId])
+  @@index([projectId, itemId])
+  @@map("archive_batch_item")
 }

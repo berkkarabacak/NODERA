@@ -18,10 +18,15 @@ export function pipeLogs(child, name) {
   );
 }
 
-export async function stopChild(child) {
+export async function stopChild(child, { processGroup = false } = {}) {
   if (!child || child.exitCode !== null || child.signalCode) return;
   const exited = new Promise((resolve) => child.once("exit", resolve));
-  const timeout = setTimeout(() => child.kill("SIGKILL"), 5000);
+  const terminate = (signal) => {
+    if (processGroup && process.platform !== "win32")
+      process.kill(-child.pid, signal);
+    else child.kill(signal);
+  };
+  const timeout = setTimeout(() => terminate("SIGKILL"), 5000);
   if (process.platform === "win32") {
     const killer = spawn("taskkill", ["/pid", String(child.pid), "/T", "/F"], {
       stdio: "ignore",
@@ -31,7 +36,7 @@ export async function stopChild(child) {
       killer.once("close", resolve);
     });
   } else {
-    child.kill("SIGTERM");
+    terminate("SIGTERM");
   }
   await exited;
   clearTimeout(timeout);

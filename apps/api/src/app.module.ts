@@ -1,6 +1,11 @@
 import { Module, RequestMethod, type MiddlewareConsumer } from "@nestjs/common";
 import { PrismaClient, createDatabase } from "@nodera/db";
-import { ProjectService, WorkItemService } from "@nodera/core";
+import {
+  FieldService,
+  ProjectService,
+  WorkItemService,
+  WorkflowService,
+} from "@nodera/core";
 import { ApiController } from "./api.controller.js";
 import { AuthService } from "./auth.js";
 import { AuthMiddleware } from "./auth.middleware.js";
@@ -20,6 +25,16 @@ import { McpService } from "./mcp.service.js";
     {
       provide: WorkItemService,
       useFactory: (db: PrismaClient) => new WorkItemService(db),
+      inject: [PrismaClient],
+    },
+    {
+      provide: WorkflowService,
+      useFactory: (db: PrismaClient) => new WorkflowService(db),
+      inject: [PrismaClient],
+    },
+    {
+      provide: FieldService,
+      useFactory: (db: PrismaClient) => new FieldService(db),
       inject: [PrismaClient],
     },
     AuthService,

@@ -6,6 +6,7 @@ import {
   jsonOrThrow,
   sessionOrRedirect,
 } from "../../../../../lib/server";
+import { ItemDetailsClient } from "./item-details-client";
 
 export default async function ItemPage({
   params,
@@ -14,16 +15,27 @@ export default async function ItemPage({
 }) {
   const { projectId, key } = await params;
   const session = await sessionOrRedirect();
-  const [itemResponse, overviewResponse] = await Promise.all([
+  const [itemResponse, overviewResponse, fieldsResponse] = await Promise.all([
     apiFetch(
       `/api/v1/projects/${projectId}/search?key=${encodeURIComponent(key)}`,
     ),
     apiFetch(`/api/v1/projects/${projectId}`),
+    apiFetch(`/api/v1/projects/${projectId}/fields`),
   ]);
-  if (itemResponse.status === 404 || overviewResponse.status === 404)
+  if (
+    itemResponse.status === 404 ||
+    overviewResponse.status === 404 ||
+    fieldsResponse.status === 404
+  )
     notFound();
   const item = await jsonOrThrow<any>(itemResponse);
   const overview = await jsonOrThrow<any>(overviewResponse);
+  const catalog = await jsonOrThrow<any>(fieldsResponse);
+  const transitionsResponse = await apiFetch(
+    `/api/v1/projects/${projectId}/items/${item.id}/transitions`,
+  );
+  if (transitionsResponse.status === 404) notFound();
+  const transitionData = await jsonOrThrow<any>(transitionsResponse);
   return (
     <Shell
       actor={session.principal}
@@ -36,7 +48,6 @@ export default async function ItemPage({
       <article className="detail-card" style={{ marginTop: 24 }}>
         <span className="project-key">{item.key}</span>
         <h1 data-testid="item-detail-title">{item.title}</h1>
-        <span className="status">{item.status}</span>
         <dl className="detail-grid">
           <dt>Parent</dt>
           <dd data-testid="item-detail-parent">
@@ -47,14 +58,30 @@ export default async function ItemPage({
             {item.createdBy.displayName}
             {item.createdBy.kind === "agent" ? " · MCP" : ""}
           </dd>
-          <dt>Version</dt>
-          <dd>{item.version}</dd>
           <dt>Stable UUID</dt>
           <dd className="item-key">{item.id}</dd>
         </dl>
-        <Link className="button" href={`/p/${projectId}/tree`}>
-          View {overview.project.name} hierarchy
-        </Link>
+        <ItemDetailsClient
+          projectId={projectId}
+          initialItem={item}
+          initialTransitions={transitionData.transitions}
+          catalog={catalog}
+          canWrite={
+            overview.project.permissions.canWrite &&
+            !overview.project.archivedAt &&
+            !item.archivedAt
+          }
+          csrf={session.csrf}
+          apiOrigin={process.env.API_ORIGIN ?? "http://127.0.0.1:3001"}
+        />
+        <div className="actions">
+          <Link className="button" href={`/p/${projectId}/tree`}>
+            View {overview.project.name} hierarchy
+          </Link>
+          <Link className="button" href={`/p/${projectId}/settings`}>
+            Workflow settings
+          </Link>
+        </div>
       </article>
     </Shell>
   );

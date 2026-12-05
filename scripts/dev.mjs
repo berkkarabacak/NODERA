@@ -35,8 +35,28 @@ const env = {
   API_ORIGIN: process.env.API_ORIGIN ?? "http://127.0.0.1:3001",
   ALLOWED_ORIGINS: `${webOrigin},http://localhost:${port},http://127.0.0.1:3000,http://127.0.0.1:7100`,
 };
+let externalIdentity = null;
+if (process.env.OIDC_ISSUER) {
+  try {
+    const response = await fetch(
+      new URL("/health/live", process.env.OIDC_ISSUER),
+      { signal: AbortSignal.timeout(5000) },
+    );
+    const health = await response.json();
+    if (!response.ok || health.service !== "nodera-identity")
+      throw new Error("unexpected health response");
+    externalIdentity = process.env.OIDC_ISSUER;
+    console.log(`Reusing the healthy OIDC issuer at ${externalIdentity}.`);
+  } catch {
+    throw new Error(
+      `OIDC_ISSUER=${process.env.OIDC_ISSUER} is configured but its identity health check failed. Start the documented Compose identity service or remove OIDC_ISSUER to run a local issuer.`,
+    );
+  }
+}
 const children = [
-  ["identity", ["--import", "tsx", "src/main.ts"]],
+  ...(externalIdentity
+    ? []
+    : [["identity", ["--import", "tsx", "src/main.ts"]]]),
   ["api", ["dist/main.js"]],
   ["worker", ["--import", "tsx", "src/main.ts"]],
   [

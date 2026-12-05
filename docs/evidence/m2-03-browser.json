@@ -1,0 +1,47 @@
+{
+  "projectId": "c9adc880-143c-49c3-a89b-db0f1e15268c",
+  "item": {
+    "id": "054736d4-9af5-41f4-a567-e6b63da46a16",
+    "key": "W57A6BC7C-1"
+  },
+  "workflow": {
+    "id": "9cd0499b-6560-46c2-a98f-ada731d08a74",
+    "name": "Default workflow"
+  },
+  "activationRejection": {
+    "workflowId": "70c15a46-260f-4102-bc22-bd2d86fc249c",
+    "reasonCode": "WORKFLOW_NOT_EXECUTABLE",
+    "executionEnabled": false,
+    "eventCountUnchanged": true
+  },
+  "permittedApiTransition": {
+    "from": "To do",
+    "to": "In progress",
+    "version": 2
+  },
+  "rejected": [
+    {
+      "operation": "transition to Done",
+      "status": 422,
+      "code": "TRANSITION_NOT_ALLOWED"
+    },
+    {
+      "operation": "transition to In review",
+      "status": 409,
+      "code": "REVIEW_REQUIRED"
+    }
+  ],
+  "directEditRejection": "STATUS_EDIT_REQUIRES_TRANSITION",
+  "permittedUiTransition": {
+    "from": "In progress",
+    "to": "Blocked",
+    "version": 3
+  },
+  "finalTransitionEventCount": 2,
+  "videoTest": "M2.03: workflow settings and transitions share API and UI policy",
+  "recording": {
+    "file": "workflow-transitions.webm",
+    "bytes": 1592336,
+    "sha256": "7dddd04467520056351f58cc308f6c510f93447e784f2ae4e671cfd95742f81f"
+  }
+}
