@@ -28,6 +28,12 @@ import {
   requireWrite,
   type Actor,
 } from "./access.js";
+import {
+  applyFieldValues,
+  assertRequiredFields,
+  mapWorkItemFields,
+  missingRequiredFields,
+} from "./fields.js";
 
 type Db = PrismaClient | Prisma.TransactionClient;
 type ItemRecord = any;
@@ -150,6 +156,9 @@ export class WorkItemService {
           updatedById: actor.id,
         },
       });
+      await applyFieldValues(tx, project, item.id, command.fields ?? {});
+      const afterFields =
+        (await mapWorkItemFields(tx, project.id, [item.id])).get(item.id) ?? [];
       const correlationId = randomUUID();
       const sequence = await this.nextEvent(tx, project.id);
       await tx.auditEvent.create({
@@ -165,7 +174,8 @@ export class WorkItemService {
             parentId: item.parentId,
             title: item.title,
             version: 1,
-          },
+            fields: afterFields.filter((field) => field.value !== null),
+          } as unknown as Prisma.InputJsonValue,
         },
       });
       const mapped = await this.mapItems(tx, project.key, [
@@ -205,11 +215,25 @@ export class WorkItemService {
     const edges = await this.db.transition.findMany({
       where: { workflowId: workflow.id, fromStatusId: current.statusId },
     });
+    const requiredMissing = await missingRequiredFields(
+      this.db,
+      projectId,
+      itemId,
+    );
     const transitions: ItemTransitionDto[] = workflow.statuses
       .filter((status) => status.id !== current.statusId)
       .map((status) => {
         const edge =
           edges.find((candidate) => candidate.toStatusId === status.id) ?? null;
+        const reasonCode =
+          this.disabledReason(
+            access,
+            project,
+            current,
+            edge,
+            current.status,
+            status,
+          ) ?? (requiredMissing.length > 0 ? "REQUIRED_FIELD_MISSING" : null);
         return {
           status: {
             id: status.id,
@@ -220,22 +244,8 @@ export class WorkItemService {
             position: status.position,
           },
           action: edge?.action as ItemTransitionDto["action"],
-          allowed: !this.disabledReason(
-            access,
-            project,
-            current,
-            edge,
-            current.status,
-            status,
-          ),
-          reasonCode: this.disabledReason(
-            access,
-            project,
-            current,
-            edge,
-            current.status,
-            status,
-          ),
+          allowed: !reasonCode,
+          reasonCode,
         };
       });
     return { itemId, workflowId: workflow.id, transitions };
@@ -338,6 +348,7 @@ export class WorkItemService {
           { reasonCode },
         );
       if (!destination || !edge) throw DomainError.notFound();
+      await assertRequiredFields(tx, project.id, current.id);
 
       const item = await tx.workItem.update({
         where: { id: current.id },
@@ -470,6 +481,17 @@ export class WorkItemService {
           },
         );
       }
+      const beforeFields =
+        (await mapWorkItemFields(tx, project.id, [current.id])).get(
+          current.id,
+        ) ?? [];
+      if (command.fields)
+        await applyFieldValues(tx, project, current.id, command.fields);
+      const afterFields = command.fields
+        ? ((await mapWorkItemFields(tx, project.id, [current.id])).get(
+            current.id,
+          ) ?? [])
+        : beforeFields;
       const item = await tx.workItem.update({
         where: { id: current.id },
         data: {
@@ -489,9 +511,17 @@ export class WorkItemService {
           itemId: item.id,
           correlationId,
           data: {
-            before: { title: current.title, version: current.version },
-            after: { title: item.title, version: item.version },
-          },
+            before: {
+              title: current.title,
+              version: current.version,
+              fields: beforeFields,
+            },
+            after: {
+              title: item.title,
+              version: item.version,
+              fields: afterFields,
+            },
+          } as unknown as Prisma.InputJsonValue,
         },
       });
       const mapped = await this.mapItems(tx, project.key, [
@@ -1329,7 +1359,12 @@ export class WorkItemService {
             );
           return record;
         });
-        const mapped = await this.mapItems(tx, project.key, orderedRecords);
+        const mapped = await this.mapItems(
+          tx,
+          project.key,
+          orderedRecords,
+          false,
+        );
         const items = mapped.map((item, index) => ({
           ...item,
           depth: pageRows[index].depth,
@@ -1502,15 +1537,23 @@ export class WorkItemService {
     db: Db,
     projectKey: string,
     records: ItemRecord[],
+    includeFields = true,
   ): Promise<WorkItemDto[]> {
     const principalIds = [
       ...new Set(
         records.flatMap((item) => [item.createdById, item.updatedById]),
       ),
     ];
-    const principals = await db.principal.findMany({
-      where: { id: { in: principalIds } },
-    });
+    const [principals, fieldsByItem] = await Promise.all([
+      db.principal.findMany({ where: { id: { in: principalIds } } }),
+      includeFields && records.length > 0
+        ? mapWorkItemFields(
+            db,
+            records[0].projectId,
+            records.map((item) => item.id),
+          )
+        : Promise.resolve(new Map()),
+    ]);
     const byId = new Map(
       principals.map((principal) => [principal.id, principal]),
     );
@@ -1544,6 +1587,7 @@ export class WorkItemService {
       updatedBy: actorDto(item.updatedById),
       createdAt: item.createdAt.toISOString(),
       updatedAt: item.updatedAt.toISOString(),
+      ...(includeFields ? { fields: fieldsByItem.get(item.id) ?? [] } : {}),
     }));
   }
 }

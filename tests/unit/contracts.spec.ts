@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   archiveItemsSchema,
+  createFieldSchema,
   createItemSchema,
   createWorkflowTransitionSchema,
   getSubtreeSchema,
@@ -254,6 +255,88 @@ describe("M2.03 workflow and transition contracts", () => {
         projectId: ids.projectId,
         workflowId: ids.workflowId,
         entryTodoStatusId: "not-a-uuid",
+        idempotencyKey: ids.idempotencyKey,
+      }).success,
+    ).toBe(false);
+  });
+});
+
+describe("M2.04 typed custom field contracts", () => {
+  const ids = {
+    projectId: "10000000-0000-4000-8000-000000000001",
+    itemId: "10000000-0000-4000-8000-000000000002",
+    fieldId: "10000000-0000-4000-8000-000000000003",
+    optionId: "10000000-0000-4000-8000-000000000004",
+    idempotencyKey: "00000000-0000-4000-8000-000000000010",
+  };
+
+  it("accepts typed field values by stable UUID without changing legacy defaults", () => {
+    const legacy = createItemSchema.parse({
+      projectId: ids.projectId,
+      title: "Legacy create",
+      idempotencyKey: ids.idempotencyKey,
+    });
+    expect(legacy).not.toHaveProperty("fields");
+    const updated = updateItemSchema.parse({
+      projectId: ids.projectId,
+      itemId: ids.itemId,
+      title: "Typed update",
+      fields: {
+        [ids.fieldId]: ids.optionId,
+      },
+      expectedVersion: 3,
+      idempotencyKey: ids.idempotencyKey,
+    });
+    expect(updated.fields).toEqual({ [ids.fieldId]: ids.optionId });
+    expect(
+      updateItemSchema.safeParse({
+        projectId: ids.projectId,
+        itemId: ids.itemId,
+        title: "Invalid field ID",
+        fields: { "not-a-uuid": true },
+        expectedVersion: 3,
+        idempotencyKey: ids.idempotencyKey,
+      }).success,
+    ).toBe(false);
+  });
+
+  it("supports all six definition kinds and single-select option input", () => {
+    for (const kind of [
+      "text",
+      "decimal",
+      "date",
+      "boolean",
+      "member",
+      "singleSelect",
+    ] as const) {
+      const result = createFieldSchema.parse({
+        projectId: ids.projectId,
+        name: `${kind} field`,
+        kind,
+        options: kind === "singleSelect" ? [{ label: "First option" }] : [],
+        idempotencyKey: ids.idempotencyKey,
+      });
+      expect(result.kind).toBe(kind);
+      expect(result.requiredOnTransition).toBe(false);
+      expect(result.options).toHaveLength(kind === "singleSelect" ? 1 : 0);
+    }
+  });
+
+  it("rejects unsupported kinds and unexpected definition properties", () => {
+    expect(
+      createFieldSchema.safeParse({
+        projectId: ids.projectId,
+        name: "Invalid kind",
+        kind: "multiSelect",
+        idempotencyKey: ids.idempotencyKey,
+      }).success,
+    ).toBe(false);
+    expect(
+      createFieldSchema.safeParse({
+        projectId: ids.projectId,
+        name: "Unexpected property",
+        kind: "text",
+        retiredAt: null,
         idempotencyKey: ids.idempotencyKey,
       }).success,
     ).toBe(false);

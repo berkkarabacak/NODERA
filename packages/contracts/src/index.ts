@@ -18,6 +18,22 @@ export type ErrorCode = (typeof ERROR_CODES)[number];
 export const idSchema = z.string().uuid();
 export const idempotencyKeySchema = z.string().uuid();
 export const titleSchema = z.string().trim().min(1).max(240);
+export const fieldKindSchema = z.enum([
+  "text",
+  "decimal",
+  "date",
+  "boolean",
+  "member",
+  "singleSelect",
+]);
+export const fieldNameSchema = z.string().trim().min(1).max(120);
+export const fieldValuesSchema = z.record(z.string().uuid(), z.unknown());
+export const fieldOptionInputSchema = z
+  .object({
+    id: idSchema.optional(),
+    label: fieldNameSchema,
+  })
+  .strict();
 
 export const createProjectSchema = z.object({
   name: z.string().trim().min(1).max(120),
@@ -35,6 +51,7 @@ export const createItemSchema = z.object({
   description: z.string().max(65_536).default(""),
   workflowId: idSchema.optional(),
   statusId: idSchema.optional(),
+  fields: fieldValuesSchema.optional(),
   idempotencyKey: idempotencyKeySchema,
 });
 
@@ -43,7 +60,32 @@ export const updateItemSchema = z
     projectId: idSchema,
     itemId: idSchema,
     title: titleSchema,
+    fields: fieldValuesSchema.optional(),
     expectedVersion: z.number().int().positive(),
+    idempotencyKey: idempotencyKeySchema,
+  })
+  .strict();
+
+export const createFieldSchema = z
+  .object({
+    projectId: idSchema,
+    name: fieldNameSchema,
+    kind: fieldKindSchema,
+    position: z.number().int().min(0).max(1_000_000).optional(),
+    requiredOnTransition: z.boolean().default(false),
+    options: z.array(fieldOptionInputSchema).max(100).default([]),
+    idempotencyKey: idempotencyKeySchema,
+  })
+  .strict();
+
+export const updateFieldSchema = z
+  .object({
+    projectId: idSchema,
+    fieldId: idSchema,
+    name: fieldNameSchema.optional(),
+    position: z.number().int().min(0).max(1_000_000).optional(),
+    requiredOnTransition: z.boolean().optional(),
+    options: z.array(fieldOptionInputSchema).max(100).optional(),
     idempotencyKey: idempotencyKeySchema,
   })
   .strict();
@@ -191,6 +233,8 @@ export const addMemberSchema = z.object({
 export type CreateProjectInput = z.infer<typeof createProjectSchema>;
 export type CreateItemInput = z.infer<typeof createItemSchema>;
 export type UpdateItemInput = z.infer<typeof updateItemSchema>;
+export type CreateFieldInput = z.infer<typeof createFieldSchema>;
+export type UpdateFieldInput = z.infer<typeof updateFieldSchema>;
 export type GetSubtreeInput = z.infer<typeof getSubtreeSchema>;
 export type PromoteChildrenInput = z.infer<typeof promoteChildrenSchema>;
 export type ArchiveItemsInput = z.infer<typeof archiveItemsSchema>;
@@ -199,6 +243,8 @@ export type TransitionItemInput = z.infer<typeof transitionItemSchema>;
 export type StatusCategory = z.infer<typeof statusCategorySchema>;
 export type WorkflowRole = z.infer<typeof workflowRoleSchema>;
 export type WorkflowAction = z.infer<typeof workflowActionSchema>;
+export type FieldKind = z.infer<typeof fieldKindSchema>;
+export type FieldValue = string | number | boolean | null;
 
 export interface ProjectDto {
   id: string;
@@ -249,6 +295,43 @@ export interface ItemTransitionDto {
   reasonCode: string | null;
 }
 
+export interface FieldOptionDto {
+  id: string;
+  fieldId: string;
+  label: string;
+  position: number;
+}
+
+export interface FieldDefinitionDto {
+  id: string;
+  projectId: string;
+  name: string;
+  kind: FieldKind;
+  position: number;
+  requiredOnTransition: boolean;
+  options: FieldOptionDto[];
+}
+
+export interface FieldMemberDto {
+  id: string;
+  displayName: string;
+  kind: string;
+}
+
+export interface FieldCatalogDto {
+  fields: FieldDefinitionDto[];
+  members: FieldMemberDto[];
+}
+
+export interface WorkItemFieldDto {
+  fieldId: string;
+  name: string;
+  kind: FieldKind;
+  requiredOnTransition: boolean;
+  value: FieldValue;
+  displayValue: string | null;
+}
+
 export interface WorkItemDto {
   id: string;
   projectId: string;
@@ -271,6 +354,7 @@ export interface WorkItemDto {
   updatedBy: { id: string; displayName: string; kind: string };
   createdAt: string;
   updatedAt: string;
+  fields?: WorkItemFieldDto[];
 }
 
 export function validateUtf8DescriptionSize(value: string): boolean {

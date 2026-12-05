@@ -239,11 +239,16 @@ h2 {
 .field label {
   font-weight: 650;
 }
-.field input {
+.field input,
+.field textarea {
   border: 1px solid #cfd6e0;
   border-radius: 6px;
   padding: 12px;
   max-width: 620px;
+  font: inherit;
+}
+.field textarea {
+  resize: vertical;
 }
 .field small,
 .help {
@@ -534,6 +539,60 @@ select:focus-visible {
 }
 .transition-form > .button {
   justify-self: start;
+}
+.field-definition-list {
+  display: grid;
+  gap: 16px;
+  margin: 20px 0 32px;
+}
+.field-definition-card h3 {
+  margin: 0 0 4px;
+}
+.field-definition-card .toolbar {
+  align-items: flex-start;
+  margin-top: 0;
+}
+.stable-id {
+  color: var(--muted);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+.option-editor {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 14px;
+  margin: 16px 0;
+}
+.option-editor-row {
+  display: grid;
+  grid-template-columns: minmax(140px, 0.4fr) minmax(180px, 1fr);
+  align-items: center;
+  gap: 10px 14px;
+  margin: 10px 0;
+}
+.option-editor-row input {
+  border: 1px solid #cfd6e0;
+  border-radius: 6px;
+  padding: 10px;
+  font: inherit;
+}
+.option-editor-row .stable-id {
+  grid-column: 2;
+}
+.field-value-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 18px;
+  margin-bottom: 18px;
+}
+.field-value {
+  display: grid;
+  gap: 6px;
+  border-bottom: 1px solid var(--line);
+  padding: 14px 0;
+}
+.field-value > span {
+  color: var(--muted);
 }
 .item-transitions {
   border-top: 1px solid var(--line);

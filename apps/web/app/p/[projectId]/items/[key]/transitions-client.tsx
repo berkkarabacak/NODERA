@@ -5,19 +5,21 @@ import type { ItemTransitionDto, WorkItemDto } from "@nodera/contracts";
 
 export function ItemTransitionsClient({
   projectId,
-  initialItem,
-  initialTransitions,
+  item,
+  transitions,
+  onItemChange,
+  onTransitionsChange,
   csrf,
   apiOrigin,
 }: {
   projectId: string;
-  initialItem: WorkItemDto;
-  initialTransitions: ItemTransitionDto[];
+  item: WorkItemDto;
+  transitions: ItemTransitionDto[];
+  onItemChange: (item: WorkItemDto) => void;
+  onTransitionsChange: (transitions: ItemTransitionDto[]) => void;
   csrf: string;
   apiOrigin: string;
 }) {
-  const [item, setItem] = useState(initialItem);
-  const [transitions, setTransitions] = useState(initialTransitions);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -46,7 +48,7 @@ export function ItemTransitionsClient({
     const result = await request(
       `/api/v1/projects/${projectId}/items/${item.id}/transitions`,
     );
-    setTransitions(result.transitions);
+    onTransitionsChange(result.transitions);
   }
 
   async function transition(choice: ItemTransitionDto) {
@@ -66,7 +68,7 @@ export function ItemTransitionsClient({
           }),
         },
       );
-      setItem(result.data);
+      onItemChange(result.data);
       await refreshChoices();
       setNotice(
         `${result.data.key} moved from ${item.status} to ${result.data.status}.`,

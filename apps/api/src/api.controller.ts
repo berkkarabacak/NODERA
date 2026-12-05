@@ -9,7 +9,12 @@ import {
   Query,
   Req,
 } from "@nestjs/common";
-import { ProjectService, WorkItemService, WorkflowService } from "@nodera/core";
+import {
+  FieldService,
+  ProjectService,
+  WorkItemService,
+  WorkflowService,
+} from "@nodera/core";
 import { AuthService, type AuthenticatedRequest } from "./auth.js";
 
 @Controller()
@@ -19,6 +24,7 @@ export class ApiController {
     private readonly projects: ProjectService,
     private readonly workItems: WorkItemService,
     private readonly workflows: WorkflowService,
+    private readonly fields: FieldService,
   ) {}
 
   @Post("api/v1/auth/oidc")
@@ -92,6 +98,14 @@ export class ApiController {
     @Param("projectId") projectId: string,
   ) {
     return this.workflows.listWorkflows(request.actor, projectId);
+  }
+
+  @Get("api/v1/projects/:projectId/fields")
+  listFields(
+    @Req() request: AuthenticatedRequest,
+    @Param("projectId") projectId: string,
+  ) {
+    return this.fields.listFields(request.actor, projectId);
   }
 
   @Get("api/v1/projects/:projectId/tree")
@@ -225,6 +239,32 @@ export class ApiController {
     @Body() body: unknown,
   ) {
     return this.workflows.updateWorkflow(request.actor, {
+      ...(body as object),
+      projectId,
+    });
+  }
+
+  @HttpCode(200)
+  @Post("api/v1/projects/:projectId/commands/create_field")
+  createField(
+    @Req() request: AuthenticatedRequest,
+    @Param("projectId") projectId: string,
+    @Body() body: unknown,
+  ) {
+    return this.fields.createField(request.actor, {
+      ...(body as object),
+      projectId,
+    });
+  }
+
+  @HttpCode(200)
+  @Post("api/v1/projects/:projectId/commands/update_field")
+  updateField(
+    @Req() request: AuthenticatedRequest,
+    @Param("projectId") projectId: string,
+    @Body() body: unknown,
+  ) {
+    return this.fields.updateField(request.actor, {
       ...(body as object),
       projectId,
     });
