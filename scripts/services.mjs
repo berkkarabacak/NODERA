@@ -29,7 +29,7 @@ const run = (command, args) => {
 
 if (hasDocker) {
   if (action === "start")
-    run("docker", ["compose", "up", "-d", "db", "identity"]);
+    run("docker", ["compose", "up", "-d", "--wait", "db", "identity"]);
   else if (action === "stop")
     run("docker", ["compose", "stop", "db", "identity"]);
   else run("docker", ["compose", "ps"]);

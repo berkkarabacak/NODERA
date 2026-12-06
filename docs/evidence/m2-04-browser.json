@@ -1,0 +1,50 @@
+{
+  "projectId": "60a8754a-093e-4c3d-80c6-feafdf08f95e",
+  "root": {
+    "id": "89b2b81f-653f-4a74-b1a1-901311bb7cb1",
+    "key": "F59684452-1"
+  },
+  "child": {
+    "id": "a308454b-81a8-4315-920b-c9a5faff878a",
+    "key": "F59684452-2",
+    "parentKey": "F59684452-1"
+  },
+  "definitions": {
+    "text": "c0221648-d5ee-40e2-91c2-4b9012c61d9e",
+    "decimal": "6025d0aa-271d-4934-8eea-81685129193e",
+    "date": "9d50a749-0925-4e0b-a1f0-4dba869cdfef",
+    "boolean": "b5a1b953-763b-4c7e-a270-07c9495fc942",
+    "member": "ea520c4a-485e-4b7a-b7dd-13a2625ab3c1",
+    "singleSelect": "22f12240-85de-4320-9c2d-4f3aca2330ee"
+  },
+  "renamedField": {
+    "id": "22f12240-85de-4320-9c2d-4f3aca2330ee",
+    "name": "Customer severity"
+  },
+  "renamedOption": {
+    "id": "03c9f68d-7583-49c1-a1ba-adbb3dbad9c7",
+    "label": "Critical"
+  },
+  "values": {
+    "text": "Release candidate approved",
+    "decimal": 8.25,
+    "date": "2027-04-15",
+    "boolean": false,
+    "member": "Mira Chen (synthetic fixture)",
+    "optionId": "03c9f68d-7583-49c1-a1ba-adbb3dbad9c7"
+  },
+  "reloadConfirmed": true,
+  "typedValueRows": 6,
+  "requiredTransition": {
+    "before": "REQUIRED_FIELD_MISSING",
+    "after": "ALLOWED",
+    "finalStatus": "In progress",
+    "finalVersion": 3
+  },
+  "videoTest": "M2.04: typed field settings and nested item editing preserve stable IDs",
+  "recording": {
+    "file": "typed-custom-fields.webm",
+    "bytes": 2213092,
+    "sha256": "2220a2a14123d312a12a5fa8524a89bdf201f6e15829f65c352619ffed62df8d"
+  }
+}

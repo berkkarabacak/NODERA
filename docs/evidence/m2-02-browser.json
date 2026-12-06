@@ -1,0 +1,49 @@
+{
+  "test": "M2.02: a promoted child keeps its original browser deep link",
+  "result": {
+    "expected": 1,
+    "unexpected": 0,
+    "flaky": 0,
+    "videoRecorded": true
+  },
+  "projectId": "0803fba9-5e91-49dc-b90c-bc4727ffd978",
+  "originalUrl": "/p/0803fba9-5e91-49dc-b90c-bc4727ffd978/items/P77A5228D-4",
+  "one": {
+    "id": "820b7105-eb7d-443b-abaa-94e52e5ad494",
+    "key": "P77A5228D-4",
+    "creator": "Mira Chen"
+  },
+  "beforePromotionParent": "P77A5228D-2",
+  "afterPromotionParent": "Project root",
+  "promotedItemIds": [
+    "820b7105-eb7d-443b-abaa-94e52e5ad494",
+    "d14cdd11-d61c-40fc-9ba2-90cacbe1b5b9"
+  ],
+  "group": {
+    "id": "a8257db3-f609-4652-91b3-82d01ccb543d",
+    "key": "P77A5228D-2",
+    "archived": true
+  },
+  "rootOrder": [
+    {
+      "id": "1a92ee25-8906-4515-83da-05d265290263",
+      "key": "P77A5228D-1",
+      "title": "Before"
+    },
+    {
+      "id": "820b7105-eb7d-443b-abaa-94e52e5ad494",
+      "key": "P77A5228D-4",
+      "title": "One"
+    },
+    {
+      "id": "d14cdd11-d61c-40fc-9ba2-90cacbe1b5b9",
+      "key": "P77A5228D-5",
+      "title": "Two"
+    },
+    {
+      "id": "22506e81-2ff2-4e9c-b5bb-3c4ef9457786",
+      "key": "P77A5228D-3",
+      "title": "After"
+    }
+  ]
+}

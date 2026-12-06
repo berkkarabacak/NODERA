@@ -1,0 +1,14 @@
+{
+  "milestone": "M1",
+  "status": "passed",
+  "runId": "549d75e4-dd5a-4b94-9e4d-1f6caf455119",
+  "counts": {
+    "unit": 23,
+    "integration": 22,
+    "e2e": 5,
+    "total": 50
+  },
+  "failureProbe": false,
+  "services": ["web", "API", "worker", "OIDC issuer", "PostgreSQL"],
+  "observedAt": "2026-12-03T13:53:22.569Z"
+}

@@ -1,0 +1,56 @@
+{
+  "status": "passed",
+  "startedAt": "2026-12-01T20:38:09.904Z",
+  "observedAt": "2026-12-01T20:38:31.951Z",
+  "runner": "Docker-enabled GitHub Actions runner",
+  "githubRunId": "46739495736",
+  "githubRunAttempt": "1",
+  "runUrl": "https://github.com/berkkarabacak/NODERA/actions/runs/46739495736",
+  "jobUrl": "https://github.com/berkkarabacak/NODERA/actions/runs/46739495736/job/142972408454",
+  "artifactId": 15538295238,
+  "artifactUrl": "https://github.com/berkkarabacak/NODERA/actions/runs/46739495736/artifacts/15538295238",
+  "composeProject": "nodera_compose_46739495736_1",
+  "documentedCommands": [
+    "cp .env.example .env",
+    "docker compose up -d --build db identity",
+    "pnpm db:migrate",
+    "pnpm db:seed",
+    "pnpm dev"
+  ],
+  "composeServices": ["db", "identity"],
+  "database": {
+    "container": "db",
+    "database": "nodera",
+    "serverVersion": "17.12 (Debian 17.12-1.pgdg13+1)",
+    "seededPrincipalCount": 8
+  },
+  "identity": {
+    "status": 200,
+    "ok": true,
+    "body": { "status": "ok", "service": "nodera-identity" },
+    "issuer": "http://127.0.0.1:4010"
+  },
+  "api": {
+    "live": {
+      "status": 200,
+      "ok": true,
+      "body": { "status": "ok", "service": "nodera-api" }
+    },
+    "ready": {
+      "status": 200,
+      "ok": true,
+      "body": { "status": "ready", "database": "connected" }
+    }
+  },
+  "worker": {
+    "started": true,
+    "log": "Nodera worker ready; PostgreSQL connectivity verified."
+  },
+  "reusedExternalIdentity": true,
+  "browserSignIn": { "passed": true, "identity": "mira", "tests": 1 },
+  "cleanup": {
+    "containersRemoved": true,
+    "networkRemoved": true,
+    "volumeRemoved": true
+  }
+}

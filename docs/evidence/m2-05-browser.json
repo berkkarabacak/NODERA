@@ -1,0 +1,38 @@
+{
+  "projectId": "696558da-685a-4ea0-892e-bb7651fd24dc",
+  "item": {
+    "id": "64b70bf1-eaf4-487b-bf60-5e39cf7dee70",
+    "key": "C1F46BBCB-3",
+    "finalParentId": null
+  },
+  "originalCommentId": "fee4625b-ae5d-4b1c-a234-1c30371e0011",
+  "reply": {
+    "id": "2386f6d4-f2e1-444d-852e-36bacae90ac4",
+    "parentId": "fee4625b-ae5d-4b1c-a234-1c30371e0011",
+    "moderated": true
+  },
+  "retry": {
+    "committedResponseDropped": true,
+    "sameIdempotencyKey": true,
+    "originalIdReturned": true,
+    "commentsAfterRetry": 1,
+    "creationEventsAfterRetry": 1
+  },
+  "secondIntentionalCreate": {
+    "freshKey": true,
+    "totalComments": 3
+  },
+  "revisions": {
+    "originalComment": 2,
+    "moderatedReply": 2
+  },
+  "safeMarkdown": {
+    "httpsLink": true,
+    "rawHtmlRendered": false,
+    "scriptExecuted": false
+  },
+  "movePreservedComments": true,
+  "activitySequences": [4, 5, 6, 7, 8, 9, 10, 11],
+  "crossProjectReads": 404,
+  "videoTest": "M2.05: deep-linked comments survive retries, edits, moderation and moves"
+}

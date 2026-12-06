@@ -13,6 +13,7 @@ export interface ProjectAccess {
   workspaceId: string;
   role: string;
   canWrite: boolean;
+  canRestructure: boolean;
   canAdminister: boolean;
 }
 
@@ -49,15 +50,19 @@ export async function resolveProjectAccess(
     actor.kind !== "agent" || effectiveScopes.includes("work:write");
   const scopedRead =
     actor.kind !== "agent" || effectiveScopes.includes("work:read");
+  const scopedRestructure =
+    actor.kind !== "agent" || effectiveScopes.includes("work:restructure");
   if (!scopedRead) throw DomainError.notFound();
+  const canWrite =
+    ["owner", "admin", "member", "agent"].includes(role) &&
+    scopedWrite &&
+    role !== "viewer";
   return {
     projectId: project.id,
     workspaceId: project.workspaceId,
     role,
-    canWrite:
-      ["owner", "admin", "member", "agent"].includes(role) &&
-      scopedWrite &&
-      role !== "viewer",
+    canWrite,
+    canRestructure: canWrite && scopedRestructure,
     canAdminister: ["owner", "admin"].includes(role) && actor.kind === "human",
   };
 }
@@ -79,6 +84,19 @@ export async function requireWrite(
   if (!access.canWrite)
     throw DomainError.forbidden(
       "This identity has read-only access to the project.",
+    );
+  return access;
+}
+
+export async function requireRestructure(
+  db: Db,
+  actor: Actor,
+  projectId: string,
+): Promise<ProjectAccess> {
+  const access = await requireWrite(db, actor, projectId);
+  if (!access.canRestructure)
+    throw DomainError.forbidden(
+      "This identity needs work:restructure permission to remove a grouping level.",
     );
   return access;
 }
