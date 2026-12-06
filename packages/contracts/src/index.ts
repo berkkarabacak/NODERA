@@ -60,8 +60,53 @@ export const updateItemSchema = z
     projectId: idSchema,
     itemId: idSchema,
     title: titleSchema,
+    description: z.string().max(65_536).optional(),
     fields: fieldValuesSchema.optional(),
     expectedVersion: z.number().int().positive(),
+    idempotencyKey: idempotencyKeySchema,
+  })
+  .strict();
+
+export const commentBodySchema = z
+  .string()
+  .max(65_536)
+  .refine((value) => value.trim().length > 0, "A comment cannot be empty.");
+export const commentMentionsSchema = z
+  .array(idSchema)
+  .max(20)
+  .default([])
+  .transform((ids) => [...new Set(ids)].sort());
+
+export const addCommentSchema = z
+  .object({
+    projectId: idSchema,
+    itemId: idSchema,
+    parentCommentId: idSchema.nullable().default(null),
+    body: commentBodySchema,
+    mentions: commentMentionsSchema,
+    idempotencyKey: idempotencyKeySchema,
+  })
+  .strict();
+
+export const updateCommentSchema = z
+  .object({
+    projectId: idSchema,
+    itemId: idSchema,
+    commentId: idSchema,
+    body: commentBodySchema,
+    mentions: commentMentionsSchema,
+    expectedVersion: z.number().int().positive(),
+    idempotencyKey: idempotencyKeySchema,
+  })
+  .strict();
+
+export const moderateCommentSchema = z
+  .object({
+    projectId: idSchema,
+    itemId: idSchema,
+    commentId: idSchema,
+    expectedVersion: z.number().int().positive(),
+    reason: z.string().trim().min(1).max(2000),
     idempotencyKey: idempotencyKeySchema,
   })
   .strict();
@@ -331,6 +376,59 @@ export interface WorkItemFieldDto {
   value: FieldValue;
   displayValue: string | null;
 }
+
+export interface ActorDto {
+  id: string;
+  displayName: string;
+  kind: string;
+}
+
+export interface ItemAncestorDto {
+  id: string;
+  key: string;
+  title: string;
+  archivedAt: string | null;
+}
+
+export interface CommentDto {
+  id: string;
+  projectId: string;
+  itemId: string;
+  parentId: string | null;
+  body: string | null;
+  author: ActorDto;
+  mentions: ActorDto[];
+  version: number;
+  createdAt: string;
+  updatedAt: string;
+  editedAt: string | null;
+  removedAt: string | null;
+  removedBy: ActorDto | null;
+  removalReason: string | null;
+}
+
+export interface ActivityDto {
+  sequence: string;
+  projectId: string;
+  itemId: string | null;
+  operation: string;
+  actor: ActorDto;
+  correlationId: string;
+  data: unknown;
+  createdAt: string;
+}
+
+export interface ItemCollaborationDto {
+  itemId: string;
+  ancestors: ItemAncestorDto[];
+  comments: CommentDto[];
+  activity: ActivityDto[];
+  members: ActorDto[];
+}
+
+export type AddCommentInput = z.infer<typeof addCommentSchema>;
+export type UpdateCommentInput = z.infer<typeof updateCommentSchema>;
+export type ModerateCommentInput = z.infer<typeof moderateCommentSchema>;
 
 export interface WorkItemDto {
   id: string;

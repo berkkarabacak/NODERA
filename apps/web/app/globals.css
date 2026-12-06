@@ -641,3 +641,123 @@ select:focus-visible {
     flex-direction: column;
   }
 }
+
+.ancestor-trail {
+  margin-top: 18px;
+  color: var(--muted);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.ancestor-trail a {
+  color: var(--blue);
+}
+.item-description {
+  border-top: 1px solid var(--line);
+  margin-top: 24px;
+  padding-top: 12px;
+}
+.item-description .toolbar h2 {
+  margin: 12px 0;
+}
+.markdown-body {
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+.markdown-body p {
+  margin: 10px 0;
+}
+.markdown-body pre {
+  max-width: 100%;
+  overflow-x: auto;
+  background: #f4f6f9;
+  border-radius: 6px;
+  padding: 12px;
+}
+.markdown-body a {
+  color: var(--blue);
+  text-decoration: underline;
+}
+.comment-composer,
+.moderation-form {
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  padding: 16px;
+  margin: 16px 0;
+}
+.comment-composer textarea,
+.comment-card textarea {
+  width: 100%;
+  box-sizing: border-box;
+}
+.comment-list {
+  display: grid;
+  gap: 14px;
+  margin-top: 22px;
+}
+.comment-card {
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  padding: 16px;
+}
+.comment-reply {
+  margin-left: 24px;
+  border-left: 3px solid #9ab8df;
+}
+.comment-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  align-items: baseline;
+  color: var(--muted);
+  font-size: 12px;
+}
+.comment-meta strong {
+  color: var(--text);
+  font-size: 14px;
+}
+.comment-mentions,
+.comment-tombstone {
+  background: #f5f7fa;
+  border-radius: 6px;
+  padding: 10px 12px;
+  font-size: 13px;
+}
+.comment-tombstone p {
+  margin: 8px 0;
+}
+.activity-list {
+  list-style: none;
+  padding: 0;
+  margin: 18px 0;
+}
+.activity-list li {
+  display: grid;
+  grid-template-columns: 52px 1fr;
+  gap: 12px;
+  border-top: 1px solid var(--line);
+  padding: 12px 0;
+  font-size: 13px;
+}
+.activity-list time {
+  color: var(--muted);
+  font-size: 11px;
+}
+.activity-sequence {
+  color: var(--muted);
+  font-family: ui-monospace, monospace;
+}
+@media (max-width: 640px) {
+  .detail-card {
+    padding: 20px;
+  }
+  .detail-grid {
+    grid-template-columns: 1fr;
+    gap: 5px;
+  }
+  .detail-grid dd {
+    margin-bottom: 12px;
+  }
+  .comment-reply {
+    margin-left: 8px;
+  }
+}

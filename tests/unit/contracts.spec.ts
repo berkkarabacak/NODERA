@@ -1,15 +1,18 @@
 import { describe, expect, it } from "vitest";
 import {
+  addCommentSchema,
   archiveItemsSchema,
   createFieldSchema,
   createItemSchema,
   createWorkflowTransitionSchema,
   getSubtreeSchema,
+  moderateCommentSchema,
   moveItemSchema,
   projectArchiveSchema,
   promoteChildrenSchema,
   restoreItemsSchema,
   transitionItemSchema,
+  updateCommentSchema,
   updateItemSchema,
   updateWorkflowSchema,
 } from "@nodera/contracts";
@@ -338,6 +341,125 @@ describe("M2.04 typed custom field contracts", () => {
         kind: "text",
         retiredAt: null,
         idempotencyKey: ids.idempotencyKey,
+      }).success,
+    ).toBe(false);
+  });
+});
+
+describe("M2.05 comment and description contracts", () => {
+  const ids = {
+    projectId: "10000000-0000-4000-8000-000000000001",
+    itemId: "10000000-0000-4000-8000-000000000002",
+    commentId: "10000000-0000-4000-8000-000000000003",
+    memberId: "10000000-0000-4000-8000-000000000004",
+    idempotencyKey: "00000000-0000-4000-8000-000000000010",
+  };
+
+  it("defaults a comment to a top-level append and normalizes mention IDs", () => {
+    const topLevel = addCommentSchema.parse({
+      projectId: ids.projectId,
+      itemId: ids.itemId,
+      body: "A **Markdown** comment",
+      idempotencyKey: ids.idempotencyKey,
+    });
+    expect(topLevel.parentCommentId).toBeNull();
+    expect(topLevel.mentions).toEqual([]);
+    const reply = addCommentSchema.parse({
+      projectId: ids.projectId,
+      itemId: ids.itemId,
+      parentCommentId: ids.commentId,
+      body: "Reply",
+      mentions: [ids.memberId, ids.memberId],
+      idempotencyKey: ids.idempotencyKey,
+    });
+    expect(reply.parentCommentId).toBe(ids.commentId);
+    expect(reply.mentions).toEqual([ids.memberId]);
+  });
+
+  it("rejects blank or oversized comments and does not couple appends to item versions", () => {
+    expect(
+      addCommentSchema.safeParse({
+        projectId: ids.projectId,
+        itemId: ids.itemId,
+        body: "  ",
+        idempotencyKey: ids.idempotencyKey,
+      }).success,
+    ).toBe(false);
+    expect(
+      addCommentSchema.safeParse({
+        projectId: ids.projectId,
+        itemId: ids.itemId,
+        body: "x".repeat(65_537),
+        idempotencyKey: ids.idempotencyKey,
+      }).success,
+    ).toBe(false);
+    expect(
+      addCommentSchema.safeParse({
+        projectId: ids.projectId,
+        itemId: ids.itemId,
+        body: "Independent append",
+        expectedVersion: 1,
+        idempotencyKey: ids.idempotencyKey,
+      }).success,
+    ).toBe(false);
+  });
+
+  it("requires comment versions for edits and moderation plus an admin reason", () => {
+    expect(
+      updateCommentSchema.parse({
+        projectId: ids.projectId,
+        itemId: ids.itemId,
+        commentId: ids.commentId,
+        body: "Revised",
+        expectedVersion: 2,
+        idempotencyKey: ids.idempotencyKey,
+      }).expectedVersion,
+    ).toBe(2);
+    expect(
+      updateCommentSchema.safeParse({
+        projectId: ids.projectId,
+        itemId: ids.itemId,
+        commentId: ids.commentId,
+        body: "Missing version",
+        idempotencyKey: ids.idempotencyKey,
+      }).success,
+    ).toBe(false);
+    expect(
+      moderateCommentSchema.safeParse({
+        projectId: ids.projectId,
+        itemId: ids.itemId,
+        commentId: ids.commentId,
+        expectedVersion: 2,
+        reason: " ",
+        idempotencyKey: ids.idempotencyKey,
+      }).success,
+    ).toBe(false);
+    expect(
+      moderateCommentSchema.parse({
+        projectId: ids.projectId,
+        itemId: ids.itemId,
+        commentId: ids.commentId,
+        expectedVersion: 2,
+        reason: " Moderation reason ",
+        idempotencyKey: ids.idempotencyKey,
+      }).reason,
+    ).toBe("Moderation reason");
+  });
+
+  it("accepts a bounded description on the existing versioned update command", () => {
+    const result = updateItemSchema.parse({
+      projectId: ids.projectId,
+      itemId: ids.itemId,
+      title: "Description edit",
+      description: "A safe **Markdown** description",
+      expectedVersion: 1,
+      idempotencyKey: ids.idempotencyKey,
+    });
+    expect(result.description).toBe("A safe **Markdown** description");
+    expect(
+      updateItemSchema.safeParse({
+        ...result,
+        description: "x".repeat(65_537),
       }).success,
     ).toBe(false);
   });

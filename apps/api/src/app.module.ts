@@ -1,6 +1,7 @@
 import { Module, RequestMethod, type MiddlewareConsumer } from "@nestjs/common";
 import { PrismaClient, createDatabase } from "@nodera/db";
 import {
+  CollaborationService,
   FieldService,
   ProjectService,
   WorkItemService,
@@ -35,6 +36,11 @@ import { McpService } from "./mcp.service.js";
     {
       provide: FieldService,
       useFactory: (db: PrismaClient) => new FieldService(db),
+      inject: [PrismaClient],
+    },
+    {
+      provide: CollaborationService,
+      useFactory: (db: PrismaClient) => new CollaborationService(db),
       inject: [PrismaClient],
     },
     AuthService,

@@ -10,6 +10,7 @@ import {
   Req,
 } from "@nestjs/common";
 import {
+  CollaborationService,
   FieldService,
   ProjectService,
   WorkItemService,
@@ -25,6 +26,7 @@ export class ApiController {
     private readonly workItems: WorkItemService,
     private readonly workflows: WorkflowService,
     private readonly fields: FieldService,
+    private readonly collaboration: CollaborationService,
   ) {}
 
   @Post("api/v1/auth/oidc")
@@ -265,6 +267,67 @@ export class ApiController {
     @Body() body: unknown,
   ) {
     return this.fields.updateField(request.actor, {
+      ...(body as object),
+      projectId,
+    });
+  }
+
+  @Get("api/v1/projects/:projectId/items/:itemId/collaboration")
+  itemCollaboration(
+    @Req() request: AuthenticatedRequest,
+    @Param("projectId") projectId: string,
+    @Param("itemId") itemId: string,
+  ) {
+    return this.collaboration.getCollaboration(
+      request.actor,
+      projectId,
+      itemId,
+    );
+  }
+
+  @Get("api/v1/projects/:projectId/items/:itemId/activity")
+  itemActivity(
+    @Req() request: AuthenticatedRequest,
+    @Param("projectId") projectId: string,
+    @Param("itemId") itemId: string,
+  ) {
+    return this.collaboration.getActivity(request.actor, projectId, itemId);
+  }
+
+  @HttpCode(200)
+  @Post("api/v1/projects/:projectId/commands/add_comment")
+  addComment(
+    @Req() request: AuthenticatedRequest,
+    @Param("projectId") projectId: string,
+    @Body() body: unknown,
+  ) {
+    return this.collaboration.addComment(request.actor, {
+      ...(body as object),
+      projectId,
+    });
+  }
+
+  @HttpCode(200)
+  @Post("api/v1/projects/:projectId/commands/update_comment")
+  updateComment(
+    @Req() request: AuthenticatedRequest,
+    @Param("projectId") projectId: string,
+    @Body() body: unknown,
+  ) {
+    return this.collaboration.updateComment(request.actor, {
+      ...(body as object),
+      projectId,
+    });
+  }
+
+  @HttpCode(200)
+  @Post("api/v1/projects/:projectId/commands/moderate_comment")
+  moderateComment(
+    @Req() request: AuthenticatedRequest,
+    @Param("projectId") projectId: string,
+    @Body() body: unknown,
+  ) {
+    return this.collaboration.moderateComment(request.actor, {
       ...(body as object),
       projectId,
     });

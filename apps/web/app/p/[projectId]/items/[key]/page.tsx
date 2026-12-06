@@ -31,11 +31,17 @@ export default async function ItemPage({
   const item = await jsonOrThrow<any>(itemResponse);
   const overview = await jsonOrThrow<any>(overviewResponse);
   const catalog = await jsonOrThrow<any>(fieldsResponse);
-  const transitionsResponse = await apiFetch(
-    `/api/v1/projects/${projectId}/items/${item.id}/transitions`,
-  );
-  if (transitionsResponse.status === 404) notFound();
+  const [transitionsResponse, collaborationResponse] = await Promise.all([
+    apiFetch(`/api/v1/projects/${projectId}/items/${item.id}/transitions`),
+    apiFetch(`/api/v1/projects/${projectId}/items/${item.id}/collaboration`),
+  ]);
+  if (
+    transitionsResponse.status === 404 ||
+    collaborationResponse.status === 404
+  )
+    notFound();
   const transitionData = await jsonOrThrow<any>(transitionsResponse);
+  const collaboration = await jsonOrThrow<any>(collaborationResponse);
   return (
     <Shell
       actor={session.principal}
@@ -45,6 +51,18 @@ export default async function ItemPage({
       <Link className="item-key" href={`/p/${projectId}/tree`}>
         ← Back to work items
       </Link>
+      <nav className="ancestor-trail" aria-label="Ancestor trail">
+        <Link href={`/p/${projectId}/tree`}>{overview.project.name}</Link>
+        {collaboration.ancestors.map((ancestor: any) => (
+          <span key={ancestor.id}>
+            <span aria-hidden="true"> / </span>
+            <Link href={`/p/${projectId}/items/${ancestor.key}`}>
+              {ancestor.key} {ancestor.title}
+            </Link>
+          </span>
+        ))}
+        <span aria-current="page"> / {item.key}</span>
+      </nav>
       <article className="detail-card" style={{ marginTop: 24 }}>
         <span className="project-key">{item.key}</span>
         <h1 data-testid="item-detail-title">{item.title}</h1>
@@ -53,6 +71,8 @@ export default async function ItemPage({
           <dd data-testid="item-detail-parent">
             {item.parentKey ?? "Project root"}
           </dd>
+          <dt>Owner</dt>
+          <dd data-testid="item-detail-owner">{item.createdBy.displayName}</dd>
           <dt>Created by</dt>
           <dd data-testid="item-detail-creator">
             {item.createdBy.displayName}
@@ -62,12 +82,20 @@ export default async function ItemPage({
           <dd className="item-key">{item.id}</dd>
         </dl>
         <ItemDetailsClient
+          key={item.id}
           projectId={projectId}
           initialItem={item}
           initialTransitions={transitionData.transitions}
+          initialCollaboration={collaboration}
           catalog={catalog}
+          actorId={session.principal.id}
           canWrite={
             overview.project.permissions.canWrite &&
+            !overview.project.archivedAt &&
+            !item.archivedAt
+          }
+          canAdminister={
+            overview.project.permissions.canAdminister &&
             !overview.project.archivedAt &&
             !item.archivedAt
           }

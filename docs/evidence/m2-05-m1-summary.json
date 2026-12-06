@@ -1,0 +1,28 @@
+{
+  "milestone": "M1",
+  "status": "passed",
+  "runId": "cee9af46-9eb5-43ac-9be7-067b27a77b35",
+  "counts": {
+    "unit": 30,
+    "integration": 22,
+    "e2e": 5,
+    "total": 57
+  },
+  "failureProbe": false,
+  "manifest": {
+    "unit": ["tests/unit/config.spec.ts", "tests/unit/contracts.spec.ts"],
+    "integration": [
+      "tests/integration/m0.spec.ts",
+      "tests/integration/m1.spec.ts",
+      "tests/integration/m1-pagination.spec.ts",
+      "tests/integration/mcp.spec.ts"
+    ],
+    "e2e": [
+      "tests/e2e/m0.spec.ts",
+      "tests/e2e/m1.spec.ts",
+      "tests/e2e/m1-regressions.spec.ts"
+    ]
+  },
+  "services": ["web", "API", "worker", "OIDC issuer", "PostgreSQL"],
+  "observedAt": "2026-12-06T17:13:58.762Z"
+}

@@ -1,4 +1,5 @@
 export * from "./access.js";
+export * from "./collaboration.js";
 export * from "./config.js";
 export * from "./errors.js";
 export * from "./fields.js";

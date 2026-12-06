@@ -440,9 +440,13 @@ export class WorkItemService {
         { reasonCode: "STATUS_EDIT_REQUIRES_TRANSITION" },
       );
     const parsed = updateItemSchema.safeParse(input);
-    if (!parsed.success)
+    if (
+      !parsed.success ||
+      (parsed.data.description !== undefined &&
+        !validateUtf8DescriptionSize(parsed.data.description))
+    )
       throw DomainError.validation(
-        "Provide a title, current version, and idempotency key.",
+        "Provide a title, a description within 64 KiB, current version, and idempotency key.",
       );
     const command = parsed.data;
     const commandFingerprint = fingerprint(command);
@@ -496,6 +500,7 @@ export class WorkItemService {
         where: { id: current.id },
         data: {
           title: command.title,
+          description: command.description ?? current.description,
           version: { increment: 1 },
           updatedById: actor.id,
         },
@@ -520,6 +525,11 @@ export class WorkItemService {
               title: item.title,
               version: item.version,
               fields: afterFields,
+            },
+            description: {
+              changed: current.description !== item.description,
+              beforeBytes: Buffer.byteLength(current.description, "utf8"),
+              afterBytes: Buffer.byteLength(item.description, "utf8"),
             },
           } as unknown as Prisma.InputJsonValue,
         },

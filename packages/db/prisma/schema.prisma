@@ -145,12 +145,64 @@ model WorkItem {
   workflow    Workflow             @relation(fields: [workflowId], references: [id], onDelete: Restrict)
   status      WorkflowStatus       @relation(fields: [statusId], references: [id], onDelete: Restrict)
   fieldValues WorkItemFieldValue[]
+  comments    Comment[]
 
   @@unique([projectId, id])
   @@unique([projectId, number])
   @@index([projectId, parentId, sortOrder, id])
   @@index([projectId, statusId])
   @@map("work_item")
+}
+
+model Comment {
+  id           String           @id @default(uuid()) @db.Uuid
+  projectId    String           @map("project_id") @db.Uuid
+  itemId       String           @map("item_id") @db.Uuid
+  parentId     String?          @map("parent_id") @db.Uuid
+  authorId     String           @map("author_id") @db.Uuid
+  body         String           @db.Text
+  version      Int              @default(1)
+  createdAt    DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime         @updatedAt @map("updated_at") @db.Timestamptz(6)
+  editedAt     DateTime?        @map("edited_at") @db.Timestamptz(6)
+  removedAt    DateTime?        @map("removed_at") @db.Timestamptz(6)
+  removedById  String?          @map("removed_by") @db.Uuid
+  removalReason String?         @map("removal_reason")
+  item         WorkItem         @relation(fields: [projectId, itemId], references: [projectId, id], onDelete: Cascade)
+  parent       Comment?         @relation("CommentReplies", fields: [projectId, parentId], references: [projectId, id], onDelete: Restrict)
+  replies      Comment[]        @relation("CommentReplies")
+  revisions    CommentRevision[]
+  mentions     CommentMention[]
+
+  @@unique([projectId, id])
+  @@index([projectId, itemId, createdAt, id])
+  @@index([projectId, parentId])
+  @@map("comment")
+}
+
+model CommentRevision {
+  projectId String   @map("project_id") @db.Uuid
+  commentId String   @map("comment_id") @db.Uuid
+  version   Int
+  authorId  String   @map("author_id") @db.Uuid
+  body      String   @db.Text
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  comment   Comment  @relation(fields: [projectId, commentId], references: [projectId, id], onDelete: Cascade)
+
+  @@id([commentId, version])
+  @@index([projectId, commentId, version])
+  @@map("comment_revision")
+}
+
+model CommentMention {
+  projectId   String   @map("project_id") @db.Uuid
+  commentId   String   @map("comment_id") @db.Uuid
+  principalId String   @map("principal_id") @db.Uuid
+  comment     Comment  @relation(fields: [projectId, commentId], references: [projectId, id], onDelete: Cascade)
+
+  @@id([commentId, principalId])
+  @@index([projectId, principalId])
+  @@map("comment_mention")
 }
 
 model FieldDefinition {
