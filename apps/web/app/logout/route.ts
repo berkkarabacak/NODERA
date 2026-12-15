@@ -7,7 +7,10 @@ export async function POST(request: NextRequest) {
   if (origin && origin !== requestOrigin(request)) {
     return NextResponse.json({ error: "Invalid origin" }, { status: 403 });
   }
-  const response = NextResponse.redirect(new URL("/login", request.url), 303);
+  const response = NextResponse.redirect(
+    new URL("/login?loggedOut=1", requestOrigin(request)),
+    303,
+  );
   response.cookies.delete(SESSION_COOKIE);
   return response;
 }

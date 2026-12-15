@@ -1,8 +1,11 @@
-name: M0 and M1 gates
+name: Nodera gates and deployment checks
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, codex/deployable-tracker-mvp]
+  workflow_dispatch:
+permissions:
+  contents: read
 jobs:
   gates:
     runs-on: ubuntu-latest
@@ -41,10 +44,11 @@ jobs:
       - run: pnpm check
       - run: pnpm gate M0
       - run: pnpm gate M1
+      - run: pnpm gate MVP
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: nodera-m0-m1-evidence
+          name: nodera-gate-evidence
           path: artifacts/gates
           if-no-files-found: error
 
@@ -80,3 +84,25 @@ jobs:
       - name: Remove the isolated Compose project and its data
         if: always()
         run: docker compose down -v
+
+  production:
+    name: Production HTTPS, OIDC, restart and restore
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with: { version: 10.24.0 }
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.21.0
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec playwright install --with-deps chromium
+      - run: bash scripts/production-smoke.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: nodera-production-evidence
+          path: artifacts/production
+          if-no-files-found: warn

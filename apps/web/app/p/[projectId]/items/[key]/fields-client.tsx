@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import type {
   FieldCatalogDto,
   FieldDefinitionDto,
@@ -33,6 +33,18 @@ export function ItemFieldsClient({
       ]),
     ),
   );
+  const [baseVersion, setBaseVersion] = useState<number | null>(null);
+  useEffect(() => {
+    if (baseVersion === null)
+      setDraft(
+        Object.fromEntries(
+          catalog.fields.map((field) => [
+            field.id,
+            item.fields?.find((v) => v.fieldId === field.id)?.value ?? "",
+          ]),
+        ),
+      );
+  }, [baseVersion, item.fields, catalog.fields]);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -75,9 +87,8 @@ export function ItemFieldsClient({
           method: "POST",
           body: JSON.stringify({
             itemId: item.id,
-            title: item.title,
             fields,
-            expectedVersion: item.version,
+            expectedVersion: baseVersion ?? item.version,
             idempotencyKey: crypto.randomUUID(),
           }),
         },
@@ -85,6 +96,7 @@ export function ItemFieldsClient({
       const transitionData = await request(
         `/api/v1/projects/${projectId}/items/${item.id}/transitions`,
       );
+      setBaseVersion(null);
       onSaved(result.data, transitionData.transitions);
       setNotice(`Saved typed custom fields for ${result.data.key}.`);
     } catch (cause) {
@@ -149,9 +161,10 @@ export function ItemFieldsClient({
                   value={draft[field.id]}
                   catalog={catalog}
                   disabled={pending}
-                  onChange={(value) =>
-                    setDraft((current) => ({ ...current, [field.id]: value }))
-                  }
+                  onChange={(value) => {
+                    setBaseVersion((v) => v ?? item.version);
+                    setDraft((current) => ({ ...current, [field.id]: value }));
+                  }}
                 />
               </div>
             );

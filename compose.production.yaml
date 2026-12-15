@@ -1,0 +1,149 @@
+name: nodera-production
+
+x-probe: &probe
+  interval: 5s
+  timeout: 10s
+  retries: 24
+  start_period: 10s
+
+x-server: &server
+  image: ${COMPOSE_PROJECT_NAME:-nodera-production}-app:local
+  pull_policy: never
+  init: true
+  restart: unless-stopped
+  depends_on:
+    migrate:
+      condition: service_completed_successfully
+
+x-database: &database
+  DATABASE_URL: postgresql://nodera_app:${DB_APP_PASSWORD:?DB_APP_PASSWORD required}@db:5432/nodera
+
+x-auth: &auth
+  WEB_ORIGIN: https://${NODERA_HOST:?NODERA_HOST required}
+  API_ORIGIN: https://${NODERA_HOST}
+  OIDC_ISSUER: ${OIDC_ISSUER:?OIDC_ISSUER required}
+  WEB_CLIENT_ID: ${WEB_CLIENT_ID:?WEB_CLIENT_ID required}
+  WEB_CLIENT_SECRET: ${WEB_CLIENT_SECRET:?WEB_CLIENT_SECRET required}
+  SESSION_SECRET: ${SESSION_SECRET:?SESSION_SECRET required}
+
+services:
+  db:
+    image: postgres:17.12@sha256:97fb53376be3e4fb1a8a61421daa69dcc3bf2fa39bda3259f5245f9a455af1a9
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: nodera_admin
+      POSTGRES_PASSWORD: ${DB_ADMIN_PASSWORD:?DB_ADMIN_PASSWORD required}
+      POSTGRES_DB: nodera
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      <<: *probe
+      test:
+        [
+          "CMD",
+          "pg_isready",
+          "-h",
+          "127.0.0.1",
+          "-U",
+          "nodera_admin",
+          "-d",
+          "nodera",
+        ]
+
+  migrate:
+    image: ${COMPOSE_PROJECT_NAME:-nodera-production}-app:local
+    build:
+      context: .
+      dockerfile: Dockerfile
+    pull_policy: never
+    command: ["node", "scripts/migrate-production.mjs"]
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://nodera_admin:${DB_ADMIN_PASSWORD}@db:5432/nodera
+      DB_APP_PASSWORD: ${DB_APP_PASSWORD}
+      OIDC_ISSUER: ${OIDC_ISSUER}
+      OWNER_SUBJECT: ${OWNER_SUBJECT:?OWNER_SUBJECT required}
+      OWNER_NAME: ${OWNER_NAME:?OWNER_NAME required}
+      WORKSPACE_NAME: ${WORKSPACE_NAME:?WORKSPACE_NAME required}
+
+  api:
+    <<: *server
+    environment:
+      <<: [*database, *auth]
+      API_BIND_HOST: 0.0.0.0
+      API_BIND_PORT: "3001"
+      ALLOWED_ORIGINS: https://${NODERA_HOST}
+      OIDC_AUDIENCE: ${OIDC_AUDIENCE:?OIDC_AUDIENCE required}
+    healthcheck:
+      <<: *probe
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:3001/health/ready').then(r=>process.exit(r.ok?0:1))",
+        ]
+
+  worker:
+    <<: *server
+    command: ["node", "apps/worker/dist/main.js"]
+    environment:
+      <<: *database
+      WORKER_HEARTBEAT_FILE: /tmp/worker-heartbeat
+    healthcheck:
+      <<: *probe
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "process.exit(Date.now()-Number(require('fs').readFileSync('/tmp/worker-heartbeat'))<20000?0:1)",
+        ]
+
+  web:
+    <<: *server
+    working_dir: /workspace/apps/web
+    command:
+      [
+        "node",
+        "node_modules/next/dist/bin/next",
+        "start",
+        "-H",
+        "0.0.0.0",
+        "-p",
+        "3000",
+      ]
+    environment:
+      <<: *auth
+      API_INTERNAL_ORIGIN: http://api:3001
+    healthcheck:
+      <<: *probe
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:3000/health/ready').then(r=>process.exit(r.ok?0:1))",
+        ]
+
+  gateway:
+    image: caddy:2-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    restart: unless-stopped
+    environment:
+      NODERA_HOST: ${NODERA_HOST}
+    ports:
+      - "${NODERA_BIND_ADDRESS:-0.0.0.0}:80:80"
+      - "${NODERA_BIND_ADDRESS:-0.0.0.0}:443:443"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - certificates:/data
+    healthcheck:
+      <<: *probe
+      test:
+        ["CMD", "wget", "-q", "-O", "-", "http://127.0.0.1:8080/health/ready"]
+
+volumes:
+  pgdata:
+  certificates:

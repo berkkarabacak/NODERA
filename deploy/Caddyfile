@@ -1,0 +1,25 @@
+{$NODERA_HOST} {
+    import /etc/caddy/test-tls/*.caddy
+    header {
+        Strict-Transport-Security "max-age=31536000"
+        X-Content-Type-Options nosniff
+        X-Frame-Options DENY
+        Referrer-Policy same-origin
+        -Server
+        -X-Powered-By
+    }
+    route {
+        respond /api/v1/auth/* 404
+        @api path /api/* /mcp /mcp/* /.well-known/oauth-protected-resource* /health/live
+        reverse_proxy @api api:3001 {
+            flush_interval -1
+        }
+        reverse_proxy web:3000
+    }
+}
+
+http://:8080 {
+    bind 127.0.0.1
+    reverse_proxy /health/ready web:3000
+}
+import /etc/caddy/test-providers/*.caddy

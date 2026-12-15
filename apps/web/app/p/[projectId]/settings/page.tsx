@@ -1,4 +1,11 @@
+import Link from "next/link";
 import { notFound } from "next/navigation";
+import type {
+  ProjectDto,
+  WorkflowDto,
+  MemberDto,
+  FieldCatalogDto,
+} from "@nodera/contracts";
 import { Shell } from "../../../../components/Shell";
 import {
   apiFetch,
@@ -7,51 +14,80 @@ import {
 } from "../../../../lib/server";
 import { FieldSettingsClient } from "./field-settings-client";
 import { WorkflowSettingsClient } from "./settings-client";
+import { AccessClient } from "./access-client";
+import "./settings.css";
+
+const sections = {
+  members: "Members & agents",
+  workflows: "Workflows",
+  fields: "Custom fields",
+};
 
 export default async function ProjectSettingsPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ projectId: string }>;
+  searchParams: Promise<{ section?: string }>;
 }) {
   const { projectId } = await params;
+  const { section } = await searchParams;
+  const tab =
+    section === "workflows" || section === "fields" ? section : "members";
   const session = await sessionOrRedirect();
-  const [overviewResponse, workflowsResponse, fieldsResponse] =
-    await Promise.all([
-      apiFetch(`/api/v1/projects/${projectId}`),
-      apiFetch(`/api/v1/projects/${projectId}/workflows`),
-      apiFetch(`/api/v1/projects/${projectId}/fields`),
-    ]);
-  if (
-    overviewResponse.status === 404 ||
-    workflowsResponse.status === 404 ||
-    fieldsResponse.status === 404
-  )
-    notFound();
-  const overview = await jsonOrThrow<any>(overviewResponse);
-  const workflows = await jsonOrThrow<any>(workflowsResponse);
-  const catalog = await jsonOrThrow<any>(fieldsResponse);
+  const base = `/api/v1/projects/${projectId}`;
+  const [overviewResponse, response] = await Promise.all([
+    apiFetch(base),
+    apiFetch(base + "/" + tab),
+  ]);
+  if (overviewResponse.status === 404 || response.status === 404) notFound();
+  const { project } = await jsonOrThrow<{ project: ProjectDto }>(
+    overviewResponse,
+  );
+  const common = {
+    project,
+    csrf: session.csrf,
+    apiOrigin: process.env.API_ORIGIN ?? "http://127.0.0.1:3001",
+  };
   return (
     <Shell
       actor={session.principal}
       workspace={session.workspaces[0]?.name ?? "Workspace"}
-      context={`${overview.project.name} settings`}
+      context="Settings"
+      project={project}
     >
-      <h1>Project settings</h1>
-      <p className="subtitle">
-        Configure workflows and typed custom fields for {overview.project.name}.
-      </p>
-      <FieldSettingsClient
-        project={overview.project}
-        initialCatalog={catalog}
-        csrf={session.csrf}
-        apiOrigin={process.env.API_ORIGIN ?? "http://127.0.0.1:3001"}
-      />
-      <WorkflowSettingsClient
-        project={overview.project}
-        initialWorkflows={workflows}
-        csrf={session.csrf}
-        apiOrigin={process.env.API_ORIGIN ?? "http://127.0.0.1:3001"}
-      />
+      <div className="project-settings">
+        <h1>Project settings</h1>
+        <nav aria-label="Project settings" className="settings-nav">
+          {Object.entries(sections).map(([key, label]) => (
+            <Link
+              key={key}
+              href={`/p/${project.id}/settings?section=${key}`}
+              aria-current={tab === key ? "page" : undefined}
+            >
+              {label}
+            </Link>
+          ))}
+        </nav>
+        {tab === "members" ? (
+          <AccessClient
+            {...common}
+            actorId={session.principal.id}
+            issuer={process.env.OIDC_ISSUER ?? "http://127.0.0.1:4010"}
+            initialMembers={await jsonOrThrow<MemberDto[]>(response)}
+          />
+        ) : tab === "workflows" ? (
+          <WorkflowSettingsClient
+            {...common}
+            initialWorkflows={await jsonOrThrow<WorkflowDto[]>(response)}
+          />
+        ) : (
+          <FieldSettingsClient
+            {...common}
+            initialCatalog={await jsonOrThrow<FieldCatalogDto>(response)}
+          />
+        )}
+      </div>
     </Shell>
   );
 }

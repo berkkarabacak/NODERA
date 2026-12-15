@@ -86,18 +86,20 @@ export function ItemTransitionsClient({
       <dl className="detail-grid transition-current">
         <dt>Current status</dt>
         <dd>
-          <span className="status" data-testid="item-detail-status">
+          <span
+            className={"status " + item.statusCategory}
+            data-testid="item-detail-status"
+          >
             {item.status}
           </span>
         </dd>
         <dt>Version</dt>
         <dd data-testid="item-detail-version">{item.version}</dd>
       </dl>
-      <h2 id="transitions-heading">Workflow transitions</h2>
-      <p className="help">
-        Only direct edges are offered. Disabled choices retain the reason
-        returned by the shared command policy.
-      </p>
+      <h2 id="transitions-heading">Change status</h2>
+      {transitions.some((t) => t.reasonCode === "REVIEW_REQUIRED") && (
+        <p className="help">Report a result before submitting for review.</p>
+      )}
       {error && (
         <p className="error" role="alert" data-testid="transition-error">
           {error}

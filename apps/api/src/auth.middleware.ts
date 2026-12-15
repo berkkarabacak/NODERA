@@ -14,6 +14,7 @@ export class AuthMiddleware implements NestMiddleware {
   ) {
     try {
       const authenticated = await this.auth.authenticate(request);
+      response.setHeader("Cache-Control", "private, no-store");
       request.actor = authenticated.actor;
       request.csrf = authenticated.csrf;
       request.sessionAuthenticated = authenticated.sessionAuthenticated;
@@ -33,10 +34,11 @@ export class AuthMiddleware implements NestMiddleware {
       next();
     } catch (error) {
       if (error instanceof DomainError) {
-        response.setHeader(
-          "WWW-Authenticate",
-          `Bearer resource_metadata="${this.auth.resourceMetadataUrl()}", error="invalid_token"`,
-        );
+        if (error.status === 401)
+          response.setHeader(
+            "WWW-Authenticate",
+            `Bearer resource_metadata="${this.auth.resourceMetadataUrl()}", error="invalid_token"`,
+          );
         response.status(error.status).json({
           error: {
             code: error.code,

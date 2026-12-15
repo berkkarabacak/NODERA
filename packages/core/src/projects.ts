@@ -1,13 +1,75 @@
 import { createHash, randomUUID } from "node:crypto";
+import { z } from "zod";
 import {
   createProjectSchema,
   addMemberSchema,
+  idSchema,
   projectArchiveSchema,
+  type MemberDto,
   type ProjectDto,
 } from "@nodera/contracts";
 import type { Prisma, PrismaClient } from "@nodera/db";
 import { DomainError } from "./errors.js";
-import { requireAdmin, requireRead, type Actor } from "./access.js";
+import {
+  AGENT_TOKEN_ISSUER,
+  agentTokenDigest,
+  generateAgentToken,
+  requireAdmin,
+  requireRead,
+  type Actor,
+} from "./access.js";
+import { releaseClaims } from "./tracking.js";
+import { readEnvironment } from "./config.js";
+
+const displayName = z.string().trim().min(1).max(120);
+const personSchema = z
+  .object({
+    subject: z.string().trim().min(1).max(255),
+    displayName,
+    role: z.enum(["admin", "member", "viewer"]),
+  })
+  .strict();
+const agentSchema = z
+  .object({
+    displayName,
+    scopes: addMemberSchema.shape.scopes,
+  })
+  .strict();
+const enrollmentSchema = addMemberSchema
+  .extend({
+    expected: z
+      .object({ id: idSchema, role: z.string(), scopes: z.array(z.string()) })
+      .optional(),
+  })
+  .strict();
+
+type MembershipEntry = Prisma.MembershipGetPayload<{
+  include: { principal: true };
+}>;
+
+function memberDto(member: MembershipEntry): MemberDto {
+  return {
+    id: member.id,
+    principalId: member.principalId,
+    displayName: member.principal.displayName,
+    kind: member.principal.kind === "agent" ? "agent" : "human",
+    role: member.role,
+    scopes: member.scopes,
+    canRotateToken: member.principal.issuer === AGENT_TOKEN_ISSUER,
+  };
+}
+
+function agentScopes(scopes: string[]) {
+  const unique = [...new Set(scopes)].sort();
+  if (
+    !unique.includes("work:read") ||
+    (unique.includes("work:restructure") && !unique.includes("work:write"))
+  )
+    throw DomainError.validation(
+      "All agents need read access. Restructuring also requires write access.",
+    );
+  return unique;
+}
 
 export class ProjectService {
   constructor(private readonly db: PrismaClient) {}
@@ -193,54 +255,268 @@ export class ProjectService {
     );
   }
 
+  async listMembers(actor: Actor, projectId: string): Promise<MemberDto[]> {
+    const { workspaceId } = await requireRead(this.db, actor, projectId);
+    const memberships = await this.db.membership.findMany({
+      where: {
+        workspaceId,
+        principal: { revokedAt: null },
+        OR: [{ projectId }, { projectId: null, role: "owner" }],
+      },
+      include: { principal: true },
+      orderBy: [{ principal: { displayName: "asc" } }, { id: "asc" }],
+    });
+    // Prefer the workspace role if a previous version created both records.
+    const result = new Map<string, MemberDto>();
+    for (const member of memberships) {
+      if (result.get(member.principalId)?.role !== "owner")
+        result.set(member.principalId, memberDto(member));
+    }
+    return [...result.values()];
+  }
+
+  private async editAccess<T>(
+    actor: Actor,
+    projectId: string,
+    apply: (tx: Prisma.TransactionClient, workspaceId: string) => Promise<T>,
+  ) {
+    if (!idSchema.safeParse(projectId).success) throw DomainError.notFound();
+    return this.db.$transaction(async (tx) => {
+      await this.lockProject(tx, projectId);
+      const access = await requireAdmin(tx, actor, projectId);
+      return apply(tx, access.workspaceId);
+    });
+  }
+
   async addMember(actor: Actor, projectId: string, input: unknown) {
-    await requireAdmin(this.db, actor, projectId);
-    const parsed = addMemberSchema.safeParse(input);
+    const parsed = enrollmentSchema.safeParse(input);
     if (!parsed.success)
       throw DomainError.validation(
         "Choose a valid principal, role, and scopes.",
       );
-    const project = await this.db.project.findUniqueOrThrow({
-      where: { id: projectId },
-    });
-    const principal = await this.db.principal.findUnique({
-      where: { id: parsed.data.principalId },
-    });
-    if (!principal)
-      throw DomainError.validation("The selected principal does not exist.");
-    if ((principal.kind === "agent") !== (parsed.data.role === "agent")) {
-      throw DomainError.validation(
-        "Agent and human membership roles must match the principal kind.",
-      );
-    }
-    const membership = await this.db.$transaction(async (tx) => {
+    return this.editAccess(actor, projectId, async (tx, workspaceId) => {
+      const { principalId, role, scopes, expected } = parsed.data;
+      const existing = await tx.membership.findUnique({
+        where: { projectId_principalId: { projectId, principalId } },
+        include: { principal: true },
+      });
+      if (
+        expected &&
+        (existing?.id !== expected.id ||
+          existing.role !== expected.role ||
+          existing.scopes.join(" ") !== expected.scopes.join(" "))
+      )
+        throw DomainError.conflict(
+          "VERSION_CONFLICT",
+          "Access changed. Reload before editing this member.",
+        );
+      const principal =
+        existing?.principal ??
+        (await tx.principal.findUnique({ where: { id: principalId } }));
+      if (!principal || (principal.issuer === AGENT_TOKEN_ISSUER && !existing))
+        throw DomainError.validation("The selected identity is unavailable.");
+      if ((principal.kind === "agent") !== (role === "agent"))
+        throw DomainError.validation(
+          "Choose a role that matches this identity.",
+        );
+      if (
+        actor.id === principalId ||
+        (await tx.membership.findFirst({
+          where: { workspaceId, principalId, projectId: null, role: "owner" },
+        }))
+      )
+        throw DomainError.forbidden(
+          "You cannot change your own access or a workspace owner's role.",
+        );
+      const effective = role === "agent" ? agentScopes(scopes) : [];
+      if (
+        existing?.role === role &&
+        existing.scopes.join(" ") === effective.join(" ")
+      )
+        return { ...memberDto(existing), projectId };
+      if (
+        existing &&
+        (role === "viewer" ||
+          (role === "agent" && !effective.includes("work:write")))
+      )
+        await releaseClaims(tx, projectId, principalId, actor);
       const saved = await tx.membership.upsert({
-        where: {
-          projectId_principalId: { projectId, principalId: principal.id },
-        },
-        update: { role: parsed.data.role, scopes: parsed.data.scopes },
+        where: { projectId_principalId: { projectId, principalId } },
+        update: { role, scopes: effective },
         create: {
           projectId,
-          workspaceId: project.workspaceId,
-          principalId: principal.id,
-          role: parsed.data.role,
-          scopes: parsed.data.scopes,
+          workspaceId,
+          principalId,
+          role,
+          scopes: effective,
         },
+        include: { principal: true },
+      });
+      await this.recordEvent(tx, actor, projectId, "enroll_member", {
+        principalId,
+        role,
+        scopes: effective,
+        ...(existing && {
+          before: { role: existing.role, scopes: existing.scopes },
+        }),
+      });
+      return { ...memberDto(saved), projectId };
+    });
+  }
+
+  async addPerson(actor: Actor, projectId: string, input: unknown) {
+    const parsed = personSchema.safeParse(input);
+    if (!parsed.success)
+      throw DomainError.validation(
+        "Provide a display name, an OpenID Connect subject and a human role.",
+      );
+    const { subject, displayName, role } = parsed.data;
+    const issuer = readEnvironment().oidcIssuer;
+    return this.editAccess(actor, projectId, async (tx, workspaceId) => {
+      // Never let an admin change a shared principal's name or identity.
+      const principal = await tx.principal.upsert({
+        where: { issuer_subject: { issuer, subject } },
+        update: {},
+        create: { issuer, subject, kind: "human", displayName },
+      });
+      if (principal.kind !== "human" || principal.revokedAt)
+        throw DomainError.validation(
+          "This subject is unavailable for a human membership.",
+        );
+      const existing = await tx.membership.findFirst({
+        where: {
+          workspaceId,
+          principalId: principal.id,
+          OR: [{ projectId }, { projectId: null, role: "owner" }],
+        },
+      });
+      if (existing)
+        throw DomainError.conflict(
+          "VERSION_CONFLICT",
+          "This person already has access. Edit their role in the member list.",
+        );
+      const membership = await tx.membership.create({
+        data: { projectId, workspaceId, principalId: principal.id, role },
+        include: { principal: true },
       });
       await this.recordEvent(tx, actor, projectId, "enroll_member", {
         principalId: principal.id,
-        role: saved.role,
-        scopes: saved.scopes,
+        role,
+        scopes: [],
       });
-      return saved;
+      return memberDto(membership);
     });
-    return {
-      id: membership.id,
-      projectId,
-      principalId: principal.id,
-      role: membership.role,
-      scopes: membership.scopes,
-    };
+  }
+
+  async createAgent(actor: Actor, projectId: string, input: unknown) {
+    const parsed = agentSchema.safeParse(input);
+    if (!parsed.success)
+      throw DomainError.validation("Provide an agent name and valid scopes.");
+    const { displayName } = parsed.data;
+    const scopes = agentScopes(parsed.data.scopes);
+    return this.editAccess(actor, projectId, async (tx, workspaceId) => {
+      // A lost response must not silently create another active token on retry.
+      const existing = await tx.membership.findFirst({
+        where: {
+          projectId,
+          principal: {
+            displayName: { equals: displayName, mode: "insensitive" },
+            kind: "agent",
+            revokedAt: null,
+          },
+        },
+      });
+      if (existing)
+        throw DomainError.conflict(
+          "VERSION_CONFLICT",
+          "An agent already uses this name. Choose another name or rotate its token.",
+        );
+      const token = generateAgentToken();
+      const membership = await tx.membership.create({
+        data: {
+          project: { connect: { id: projectId } },
+          workspace: { connect: { id: workspaceId } },
+          principal: {
+            create: {
+              kind: "agent",
+              displayName,
+              issuer: AGENT_TOKEN_ISSUER,
+              subject: agentTokenDigest(token),
+            },
+          },
+          role: "agent",
+          scopes,
+        },
+        include: { principal: true },
+      });
+      await this.recordEvent(tx, actor, projectId, "create_agent", {
+        principalId: membership.principalId,
+        scopes,
+      });
+      return { member: memberDto(membership), token };
+    });
+  }
+
+  async rotateAgentToken(actor: Actor, projectId: string, principalId: string) {
+    if (!idSchema.safeParse(principalId).success) throw DomainError.notFound();
+    return this.editAccess(actor, projectId, async (tx) => {
+      const membership = await tx.membership.findFirst({
+        where: {
+          projectId,
+          principalId,
+          role: "agent",
+          principal: {
+            kind: "agent",
+            issuer: AGENT_TOKEN_ISSUER,
+            revokedAt: null,
+          },
+        },
+        include: { principal: true },
+      });
+      if (!membership) throw DomainError.notFound();
+      const token = generateAgentToken();
+      await tx.principal.update({
+        where: { id: principalId },
+        data: { subject: agentTokenDigest(token) },
+      });
+      await this.recordEvent(tx, actor, projectId, "rotate_agent_token", {
+        principalId,
+      });
+      return { member: memberDto(membership), token };
+    });
+  }
+
+  async removeMember(actor: Actor, projectId: string, principalId: string) {
+    if (!idSchema.safeParse(principalId).success) throw DomainError.notFound();
+    return this.editAccess(actor, projectId, async (tx, workspaceId) => {
+      if (
+        actor.id === principalId ||
+        (await tx.membership.findFirst({
+          where: { workspaceId, principalId, projectId: null, role: "owner" },
+        }))
+      )
+        throw DomainError.forbidden(
+          "You cannot remove yourself or a workspace owner.",
+        );
+      const membership = await tx.membership.findUnique({
+        where: { projectId_principalId: { projectId, principalId } },
+        include: { principal: true },
+      });
+      if (!membership) throw DomainError.notFound();
+      await releaseClaims(tx, projectId, principalId, actor);
+      await tx.membership.delete({ where: { id: membership.id } });
+      if (membership.principal.issuer === AGENT_TOKEN_ISSUER)
+        await tx.principal.update({
+          where: { id: principalId },
+          data: { revokedAt: new Date() },
+        });
+      await this.recordEvent(tx, actor, projectId, "remove_member", {
+        principalId,
+        role: membership.role,
+        scopes: membership.scopes,
+      });
+      return { principalId };
+    });
   }
 
   async archiveProject(actor: Actor, input: unknown) {
@@ -290,6 +566,17 @@ export class ProjectService {
           { projectId: previous.id },
         );
       if (archive) {
+        // A lease cannot continue across an archive/restore boundary. Keep
+        // the assignee for planning, and make in-flight edits stale.
+        await tx.workItem.updateMany({
+          where: { projectId: previous.id, claimedById: { not: null } },
+          data: {
+            claimedById: null,
+            claimExpiresAt: null,
+            updatedById: actor.id,
+            version: { increment: 1 },
+          },
+        });
         await tx.$executeRaw`
           UPDATE project SET archived_at = now(), updated_at = now()
           WHERE id = ${previous.id}::uuid`;

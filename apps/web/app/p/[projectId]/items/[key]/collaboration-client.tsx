@@ -580,5 +580,11 @@ function activityDescription(event: ActivityDto): string {
   if (event.operation === "update_comment") return "edited a comment";
   if (event.operation === "moderate_comment")
     return `moderated a comment: ${data.reason ?? "reason recorded"}`;
+  if (event.operation === "claim_work") return "claimed this item";
+  if (event.operation === "release_claim") return "released the claim";
+  if (event.operation === "report_result") return "reported a result";
+  if (event.operation === "assign_item") return "changed the assignee";
+  if (event.operation === "add_dependency") return "added a blocker";
+  if (event.operation === "remove_dependency") return "removed a blocker";
   return event.operation.replaceAll("_", " ");
 }

@@ -20,6 +20,7 @@ export function ItemDescriptionClient({
   onSaved: (item: WorkItemDto) => void;
 }) {
   const [draft, setDraft] = useState(item.description);
+  const [baseVersion, setBaseVersion] = useState(item.version);
   const [editing, setEditing] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
@@ -33,9 +34,8 @@ export function ItemDescriptionClient({
     event.preventDefault();
     const payload = JSON.stringify({
       itemId: item.id,
-      title: item.title,
       description: draft,
-      expectedVersion: item.version,
+      expectedVersion: baseVersion,
     });
     const currentAttempt =
       attempt?.payload === payload
@@ -90,6 +90,7 @@ export function ItemDescriptionClient({
           <button
             className="button small"
             onClick={() => {
+              setBaseVersion(item.version);
               setDraft(item.description);
               setEditing(true);
               setError("");

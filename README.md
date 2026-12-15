@@ -1,6 +1,16 @@
 # Nodera
 
-Nodera is a TypeScript monorepo for work shared by people and external agents. This branch implements the M0 development gate and the M1 durable browser → MCP → browser walking skeleton.
+Nodera is an issue tracker for people and external agents. People work in Projects, Work items, Board, Roadmap, item details and Settings. Agents connect over Streamable HTTP at `/mcp`. Both clients use the same work items, permissions, versions and workflow rules.
+
+- [Deployment, OIDC, backup and restore](docs/deployment.md)
+- [Invite people and connect an agent](docs/access.md)
+- [MVP scope and deferred features](MVP_SCOPE.md)
+
+## First project
+
+Create a project, add a root work item, then use **Add child** or connect an agent in Settings. Open an item to set dates, priority, responsibility or blockers. Use **Move** in Work items to move a branch or place it before a sibling. The board uses the selected workflow. Drag a card or use its **Move to** menu. In the default workflow, report a result before submitting for review. A human can accept the work or request changes. Project progress counts completed leaf items. The roadmap shows their date range and retains unscheduled work.
+
+The browser refreshes open views periodically. Agents should use `get_changes` with the previous `nextSequence` and follow cursors or offsets for large result sets.
 
 ## Supported toolchain
 
@@ -36,7 +46,7 @@ The Docker-enabled CI `compose` job performs this clean sequence with an isolate
 
 ## Machine authentication
 
-The local issuer supports OAuth client credentials. Human project owners/administrators enroll an agent principal before it can read or mutate a project. Agent grants are project-scoped and can only narrow authority.
+For normal use, project admins can create a scoped, revocable token from Settings. The local fixture issuer also supports OAuth client credentials. Human project owners/administrators enroll an agent principal before it can read or mutate a project. Agent grants are project-scoped and can only narrow authority.
 
 ```sh
 curl http://127.0.0.1:4010/token \
@@ -56,9 +66,10 @@ Ticket-level implementation and verification evidence is recorded in [docs/evide
 pnpm check
 pnpm gate M0
 pnpm gate M1
+pnpm gate MVP
 ```
 
-`pnpm check` runs formatting, ESLint, shared-package builds, TypeScript, and nonempty fast unit tests. Each gate creates an isolated database named `nodera_m<N>_gate`, applies committed migrations and synthetic fixtures, boots web/API/worker/OIDC, runs the explicit manifest in `tests/gates.json`, verifies collected test counts, and drops only that test database. M0 also proves that an intentional failing assertion exits nonzero before restoring the passing manifest. Reports, redacted MCP transcripts, journey evidence, and Playwright video are written under `artifacts/gates/`.
+`pnpm check` runs formatting, ESLint, shared-package builds, TypeScript, and nonempty fast unit tests. Each gate creates an isolated database named `nodera_m0_gate`, `nodera_m1_gate` or `nodera_mvp_gate`, applies committed migrations and synthetic fixtures, boots web/API/worker/OIDC, runs the explicit manifest in `tests/gates.json`, verifies collected test counts, and drops only that test database. M0 also proves that an intentional failing assertion exits nonzero before restoring the passing manifest. Reports, redacted MCP transcripts, journey evidence, and Playwright video are written under `artifacts/gates/`.
 
 Browser acceptance uses a real OIDC authorization-code + PKCE login and Playwright. MCP acceptance uses the official SDK client, discovers tools, performs authenticated calls, and records JSON-RPC messages without credentials. M1.06 restarts only API and worker, retains PostgreSQL, and repeats the same browser read.
 

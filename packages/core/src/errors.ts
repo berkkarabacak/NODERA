@@ -38,6 +38,9 @@ export class DomainError extends Error {
       | "TREE_CYCLE"
       | "CURSOR_EXPIRED"
       | "ARCHIVE_STATE_CONFLICT"
+      | "DEPENDENCY_BLOCKED"
+      | "DEPENDENCY_CYCLE"
+      | "CLAIM_CONFLICT"
       | "REVIEW_REQUIRED",
     message: string,
     details?: Record<string, unknown>,

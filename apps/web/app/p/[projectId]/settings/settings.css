@@ -1,0 +1,224 @@
+.project-settings {
+  max-width: 1040px;
+  overflow-wrap: anywhere;
+}
+.settings-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 22px;
+  border-bottom: 1px solid var(--line);
+  margin: 12px 0 24px;
+}
+.settings-nav a {
+  margin-bottom: -1px;
+  padding: 12px 0;
+  color: var(--muted);
+  border-bottom: 2px solid transparent;
+  font-weight: 550;
+}
+.settings-nav a:hover,
+.settings-nav a[aria-current] {
+  color: var(--blue);
+  border-color: currentColor;
+}
+.project-settings h2 {
+  font-size: 17px;
+}
+.project-settings .item-transitions {
+  margin: 0;
+  padding: 0;
+  border-top: 0;
+}
+.project-settings .settings-grid {
+  gap: 14px;
+}
+.project-settings .settings-panel,
+.project-settings .create-panel {
+  padding: 16px;
+  background: white;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.project-settings .field {
+  gap: 6px;
+  margin: 12px 0;
+  min-width: 0;
+}
+.project-settings .field label {
+  font-size: 13px;
+  font-weight: 600;
+}
+.project-settings .field input,
+.project-settings .field select,
+.project-settings .field textarea,
+.access-dialog textarea {
+  width: 100%;
+  min-width: 0;
+  padding: 9px 10px;
+  color: var(--ink);
+  font: inherit;
+  background: white;
+  border: 1px solid #bbc6d6;
+  border-radius: 5px;
+}
+.project-settings .inline-form .button {
+  margin-bottom: 12px;
+}
+.project-settings .inline-form .field input {
+  max-width: none;
+}
+.project-settings .empty-state {
+  min-height: 0;
+  padding: 20px;
+  background: var(--soft);
+}
+.member-header,
+.member-actions,
+.row-actions,
+.token-actions,
+.member-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.member-header {
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+.member-header h2 {
+  margin: 0;
+}
+.member-header h2 span {
+  font-size: 12px;
+  background: var(--soft);
+  color: var(--muted);
+  padding: 3px 7px;
+  border-radius: 5px;
+  vertical-align: middle;
+}
+.access-settings section + section {
+  margin-top: 32px;
+}
+.member-list,
+.no-agents {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+}
+.no-agents {
+  padding: 24px 20px;
+  background: var(--soft);
+}
+.no-agents p {
+  color: var(--muted);
+  margin: 6px 0 0;
+  line-height: 1.5;
+}
+.member-list li {
+  display: grid;
+  grid-template-columns: minmax(150px, 1.5fr) minmax(130px, 1fr) minmax(
+      270px,
+      auto
+    );
+  align-items: center;
+  gap: 12px;
+  padding: 14px 16px;
+}
+.member-list li + li {
+  border-top: 1px solid var(--line);
+}
+.member-name {
+  gap: 12px;
+}
+.member-name strong {
+  font-weight: 600;
+}
+.member-name small {
+  display: block;
+  margin-top: 3px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.member-name .avatar {
+  flex-shrink: 0;
+}
+.member-name .agent-avatar {
+  border-radius: 9px;
+  background: #efe9ff;
+  color: #6044af;
+}
+.member-level {
+  font-size: 13px;
+}
+.member-actions,
+.row-actions {
+  justify-content: flex-end;
+  flex-wrap: wrap;
+}
+.row-actions .remove-member {
+  color: #b42318;
+  border-color: transparent;
+}
+.row-actions .remove-member:hover {
+  background: #fff0ee;
+}
+.member-actions {
+  margin-top: 22px;
+}
+.member-actions .destructive {
+  color: white;
+  background: #b42318;
+  border-color: #b42318;
+}
+.access-dialog {
+  width: min(460px, calc(100% - 24px));
+  color: var(--ink);
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  padding: 24px;
+  box-shadow: 0 18px 60px #13254426;
+}
+.access-dialog::backdrop {
+  background: #0e203b62;
+}
+.access-dialog h2 {
+  font-size: 20px;
+  margin: 0 0 20px;
+}
+.access-dialog small,
+.access-dialog p {
+  line-height: 1.5;
+  font-size: 13px;
+}
+.token-actions {
+  min-width: 0;
+}
+.token-actions .button {
+  white-space: nowrap;
+}
+@media (max-width: 960px) {
+  .member-list li {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .row-actions {
+    grid-column: 1 / -1;
+    justify-content: flex-start;
+  }
+  .project-settings .settings-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 520px) {
+  .member-list li {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .settings-nav {
+    gap: 0 16px;
+    font-size: 13px;
+  }
+  .access-dialog {
+    padding: 16px;
+  }
+}

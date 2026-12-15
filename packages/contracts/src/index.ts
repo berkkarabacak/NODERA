@@ -11,6 +11,9 @@ export const ERROR_CODES = [
   "CURSOR_EXPIRED",
   "ARCHIVE_STATE_CONFLICT",
   "REVIEW_REQUIRED",
+  "DEPENDENCY_BLOCKED",
+  "DEPENDENCY_CYCLE",
+  "CLAIM_CONFLICT",
 ] as const;
 
 export type ErrorCode = (typeof ERROR_CODES)[number];
@@ -44,6 +47,19 @@ export const createProjectSchema = z.object({
     .regex(/^[A-Z][A-Z0-9]{1,9}$/),
 });
 
+export const prioritySchema = z.enum(["low", "normal", "high", "urgent"]);
+export type Priority = z.infer<typeof prioritySchema>;
+const calendarDate = z
+  .string()
+  .date()
+  .regex(/^(?!0000)/);
+const itemMetadata = {
+  priority: prioritySchema.optional(),
+  startDate: calendarDate.nullable().optional(),
+  dueDate: calendarDate.nullable().optional(),
+  assigneeId: idSchema.nullable().optional(),
+};
+
 export const createItemSchema = z.object({
   projectId: idSchema,
   parentId: idSchema.nullable().default(null),
@@ -52,6 +68,7 @@ export const createItemSchema = z.object({
   workflowId: idSchema.optional(),
   statusId: idSchema.optional(),
   fields: fieldValuesSchema.optional(),
+  ...itemMetadata,
   idempotencyKey: idempotencyKeySchema,
 });
 
@@ -59,13 +76,75 @@ export const updateItemSchema = z
   .object({
     projectId: idSchema,
     itemId: idSchema,
-    title: titleSchema,
+    title: titleSchema.optional(),
     description: z.string().max(65_536).optional(),
     fields: fieldValuesSchema.optional(),
+    ...itemMetadata,
     expectedVersion: z.number().int().positive(),
     idempotencyKey: idempotencyKeySchema,
   })
   .strict();
+
+export const bulkCreateItemsSchema = z
+  .object({
+    projectId: idSchema,
+    items: z
+      .array(
+        createItemSchema
+          .omit({ projectId: true, idempotencyKey: true })
+          .extend({
+            parentIndex: z.number().int().nonnegative().optional(),
+          })
+          .strict(),
+      )
+      .min(1)
+      .max(100),
+    idempotencyKey: idempotencyKeySchema,
+  })
+  .strict();
+
+const trackedItem = z
+  .object({
+    projectId: idSchema,
+    itemId: idSchema,
+    expectedVersion: z.number().int().positive(),
+    idempotencyKey: idempotencyKeySchema,
+  })
+  .strict();
+
+export const assignItemSchema = trackedItem.extend({
+  assigneeId: idSchema.nullable(),
+});
+export const claimWorkSchema = trackedItem.extend({
+  leaseSeconds: z.number().int().min(60).max(3600).default(900),
+});
+export const releaseClaimSchema = trackedItem;
+export const reportResultSchema = trackedItem.extend({
+  body: z.string().trim().min(1).max(65_536),
+});
+export const addDependencySchema = trackedItem.extend({
+  predecessorId: idSchema,
+});
+export const removeDependencySchema = addDependencySchema;
+export const getOverviewSchema = z.object({ projectId: idSchema }).strict();
+const pageLimit = z.number().int().min(1).max(200).default(50);
+export const searchItemsSchema = getOverviewSchema.extend({
+  query: z.string().trim().max(240).optional(),
+  statusId: idSchema.optional(),
+  assigneeId: idSchema.nullable().optional(),
+  priority: prioritySchema.optional(),
+  blocked: z.boolean().optional(),
+  ready: z.boolean().optional(),
+  limit: pageLimit,
+  offset: z.number().int().min(0).max(2_147_483_647).default(0),
+});
+export const getChangesSchema = getOverviewSchema.extend({
+  after: z
+    .string()
+    .regex(/^(0|[1-9][0-9]{0,18})$/)
+    .default("0"),
+  limit: pageLimit,
+});
 
 export const commentBodySchema = z
   .string()
@@ -383,6 +462,33 @@ export interface ActorDto {
   kind: string;
 }
 
+export interface MemberDto extends ActorDto {
+  principalId: string;
+  kind: "human" | "agent";
+  role: string;
+  scopes: string[];
+  canRotateToken?: boolean;
+}
+
+export interface DependencyDto {
+  id: string;
+  key: string;
+  title: string;
+  statusCategory: string;
+  startDate: string | null;
+  dueDate: string | null;
+}
+
+export interface ProjectOverviewDto {
+  total: number;
+  leaves: number;
+  done: number;
+  overdue: number;
+  blocked: number;
+  progress: number;
+  today: string;
+}
+
 export interface ItemAncestorDto {
   id: string;
   key: string;
@@ -445,6 +551,15 @@ export interface WorkItemDto {
   statusId: string;
   status: string;
   statusCategory: string;
+  priority: Priority;
+  startDate: string | null;
+  dueDate: string | null;
+  assignee: ActorDto | null;
+  claim: { actor: ActorDto; expiresAt: string } | null;
+  result: { actor: ActorDto; body: string; createdAt: string } | null;
+  predecessors: DependencyDto[];
+  successors: DependencyDto[];
+  blocked: boolean;
   version: number;
   archivedAt: string | null;
   hasChildren: boolean;

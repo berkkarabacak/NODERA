@@ -1,0 +1,28 @@
+# CI overlay on the production stack. Generated files are outside the build context.
+x-trust: &trust
+  environment:
+    NODE_EXTRA_CA_CERTS: /etc/ssl/nodera-smoke.crt
+  volumes:
+    - ${SMOKE_DIR:?run scripts/production-smoke.sh}/tls.crt:/etc/ssl/nodera-smoke.crt:ro
+services:
+  web: *trust
+  api: *trust
+  gateway:
+    networks:
+      default:
+        aliases:
+          - issuer.nodera.test
+    volumes:
+      - ./deploy/test/tls.caddy:/etc/caddy/test-tls/nodera.caddy:ro
+      - ./deploy/test/issuer.caddy:/etc/caddy/test-providers/issuer.caddy:ro
+      - ${SMOKE_DIR}/tls.crt:/certs/tls.crt:ro
+      - ${SMOKE_DIR}/tls.key:/certs/tls.key:ro
+  issuer:
+    image: quay.io/keycloak/keycloak:26.4.7@sha256:9409c59bdfb65dbffa20b11e6f18b8abb9281d480c7ca402f51ed3d5977e6007
+    command: ["start-dev", "--import-realm"]
+    environment:
+      KC_HOSTNAME: https://issuer.nodera.test
+      KC_PROXY_HEADERS: xforwarded
+      KC_HTTP_ENABLED: "true"
+    volumes:
+      - ${SMOKE_DIR}/nodera-realm.json:/opt/keycloak/data/import/nodera-realm.json:ro

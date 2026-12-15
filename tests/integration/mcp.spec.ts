@@ -52,13 +52,32 @@ afterAll(async () => {
 });
 
 describe("M1.05 official MCP SDK transport and tools", () => {
-  it("initializes at 2025-11-25 and discovers exactly the M1 tools", async () => {
+  it("initializes at 2025-11-25 and discovers the complete MVP tool set", async () => {
     const result = await client.listTools();
     expect(result.tools.map((tool: any) => tool.name).sort()).toEqual([
+      "add_comment",
+      "add_dependency",
+      "assign_item",
+      "bulk_create_items",
+      "claim_work",
       "create_item",
+      "get_changes",
+      "get_collaboration",
       "get_item",
       "get_project_overview",
       "get_subtree",
+      "get_transitions",
+      "list_fields",
+      "list_members",
+      "list_projects",
+      "list_workflows",
+      "move_item",
+      "release_claim",
+      "remove_dependency",
+      "report_result",
+      "search_items",
+      "transition_item",
+      "update_item",
     ]);
     for (const tool of result.tools)
       expect(tool.inputSchema.type).toBe("object");

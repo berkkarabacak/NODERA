@@ -10,10 +10,6 @@ export default async function ProjectsPage() {
       actor={session.principal}
       workspace={session.workspaces[0]?.name ?? "Workspace"}
     >
-      <h1>Projects</h1>
-      <p className="subtitle">
-        {session.workspaces[0]?.name ?? "Your workspace"}
-      </p>
       <ProjectsClient
         initialProjects={projects}
         workspaceId={session.workspaces[0]?.id}

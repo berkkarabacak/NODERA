@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useState } from "react";
 import type {
   ProjectDto,
@@ -97,14 +96,9 @@ export function WorkflowSettingsClient({
 
   return (
     <>
-      <div className="toolbar">
-        <Link className="item-key" href={`/p/${project.id}/tree`}>
-          ← Back to work items
-        </Link>
-        {!project.permissions.canAdminister && (
-          <span className="readonly">Read-only workflow settings</span>
-        )}
-      </div>
+      {!project.permissions.canAdminister && (
+        <span className="readonly">Read-only workflow settings</span>
+      )}
       {error && (
         <p className="error" role="alert" data-testid="workflow-settings-error">
           {error}

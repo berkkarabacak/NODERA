@@ -51,6 +51,9 @@ model Principal {
   createdAt   DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
   memberships Membership[]
   fieldValues WorkItemFieldValue[]
+  assignments WorkItem[]           @relation("ItemAssignee")
+  claims      WorkItem[]           @relation("ItemClaimant")
+  results     WorkItem[]           @relation("ItemResultAuthor")
 
   @@unique([issuer, subject])
   @@map("principal")
@@ -133,6 +136,14 @@ model WorkItem {
   workflowId  String               @map("workflow_id") @db.Uuid
   statusId    String               @map("status_id") @db.Uuid
   priority    String               @default("normal")
+  startDate   DateTime?            @map("start_date") @db.Date
+  dueDate     DateTime?            @map("due_date") @db.Date
+  assigneeId  String?              @map("assignee_id") @db.Uuid
+  claimedById String?              @map("claimed_by_id") @db.Uuid
+  claimExpiresAt DateTime?         @map("claim_expires_at") @db.Timestamptz(6)
+  resultBody  String?              @map("result_body")
+  resultById  String?              @map("result_by_id") @db.Uuid
+  resultAt    DateTime?            @map("result_at") @db.Timestamptz(6)
   version     Int                  @default(1)
   createdById String               @map("created_by") @db.Uuid
   updatedById String               @map("updated_by") @db.Uuid
@@ -146,12 +157,31 @@ model WorkItem {
   status      WorkflowStatus       @relation(fields: [statusId], references: [id], onDelete: Restrict)
   fieldValues WorkItemFieldValue[]
   comments    Comment[]
+  assignee    Principal?           @relation("ItemAssignee", fields: [assigneeId], references: [id], onDelete: Restrict)
+  claimant    Principal?           @relation("ItemClaimant", fields: [claimedById], references: [id], onDelete: Restrict)
+  resultBy    Principal?           @relation("ItemResultAuthor", fields: [resultById], references: [id], onDelete: Restrict)
+  predecessors Dependency[]        @relation("Successor")
+  successors   Dependency[]        @relation("Predecessor")
 
   @@unique([projectId, id])
   @@unique([projectId, number])
   @@index([projectId, parentId, sortOrder, id])
   @@index([projectId, statusId])
+  @@index([projectId, assigneeId])
+  @@index([projectId, claimedById])
   @@map("work_item")
+}
+
+model Dependency {
+  projectId     String   @map("project_id") @db.Uuid
+  predecessorId String   @map("predecessor_id") @db.Uuid
+  successorId   String   @map("successor_id") @db.Uuid
+  predecessor   WorkItem @relation("Predecessor", fields: [projectId, predecessorId], references: [projectId, id], onDelete: Cascade)
+  successor     WorkItem @relation("Successor", fields: [projectId, successorId], references: [projectId, id], onDelete: Cascade)
+
+  @@id([projectId, predecessorId, successorId])
+  @@index([projectId, successorId])
+  @@map("dependency")
 }
 
 model Comment {

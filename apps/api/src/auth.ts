@@ -3,6 +3,8 @@ import { createRemoteJWKSet, jwtVerify } from "jose";
 import type { Request } from "express";
 import { PrismaClient } from "@nodera/db";
 import {
+  AGENT_TOKEN_ISSUER,
+  agentTokenDigest,
   createSession,
   DomainError,
   readEnvironment,
@@ -11,6 +13,7 @@ import {
   type Actor,
   type AppEnvironment,
 } from "@nodera/core";
+import { oidcMetadata } from "./oidc.js";
 
 export interface AuthenticatedRequest extends Request {
   actor: Actor;
@@ -21,22 +24,69 @@ export interface AuthenticatedRequest extends Request {
 @Injectable()
 export class AuthService {
   private readonly config: AppEnvironment;
-  private readonly jwks: ReturnType<typeof createRemoteJWKSet>;
+  private jwks?: ReturnType<typeof createRemoteJWKSet>;
 
   constructor(private readonly db: PrismaClient) {
     this.config = readEnvironment();
-    this.jwks = createRemoteJWKSet(new URL(`${this.config.oidcIssuer}/jwks`));
+  }
+
+  private async keys() {
+    this.jwks ??= createRemoteJWKSet(new URL((await oidcMetadata()).jwks_uri));
+    return this.jwks;
+  }
+
+  private async authenticateAgentToken(token: string): Promise<Actor> {
+    if (!/^nodera_[A-Za-z0-9_-]{43}$/.test(token))
+      throw DomainError.unauthenticated(
+        "The agent token is invalid or revoked.",
+      );
+    const principal = await this.db.principal.findUnique({
+      where: {
+        issuer_subject: {
+          issuer: AGENT_TOKEN_ISSUER,
+          subject: agentTokenDigest(token),
+        },
+      },
+      include: {
+        memberships: { select: { projectId: true, role: true, scopes: true } },
+      },
+    });
+    const membership = principal?.memberships[0];
+    if (
+      !principal ||
+      principal.revokedAt ||
+      principal.kind !== "agent" ||
+      principal.memberships.length !== 1 ||
+      !membership?.projectId ||
+      membership.role !== "agent"
+    )
+      throw DomainError.unauthenticated(
+        "The agent token is invalid or revoked.",
+      );
+    return {
+      id: principal.id,
+      kind: principal.kind,
+      displayName: principal.displayName,
+      scopes: membership.scopes,
+    };
   }
 
   async authenticate(
     request: Request,
   ): Promise<{ actor: Actor; csrf?: string; sessionAuthenticated: boolean }> {
     const authorization = request.headers.authorization;
-    if (authorization?.startsWith("Bearer ")) {
+    if (authorization !== undefined) {
+      if (!/^Bearer [^\s]+$/i.test(authorization))
+        throw DomainError.unauthenticated("A bearer token is required.");
       const token = authorization.slice("Bearer ".length);
+      if (token.startsWith("nodera_"))
+        return {
+          actor: await this.authenticateAgentToken(token),
+          sessionAuthenticated: false,
+        };
       let payload;
       try {
-        ({ payload } = await jwtVerify(token, this.jwks, {
+        ({ payload } = await jwtVerify(token, await this.keys(), {
           issuer: this.config.oidcIssuer,
           audience: this.config.oidcAudience,
           requiredClaims: ["exp", "iat", "sub"],
@@ -53,7 +103,7 @@ export class AuthService {
       const principal = await this.db.principal.findUnique({
         where: { issuer_subject: { issuer: this.config.oidcIssuer, subject } },
       });
-      if (!principal || principal.revokedAt)
+      if (!principal || principal.revokedAt || principal.kind !== "agent")
         throw DomainError.unauthenticated(
           "The client credential is revoked or unknown.",
         );
@@ -98,7 +148,7 @@ export class AuthService {
   async exchangeOidc(idToken: string, nonce: string) {
     let payload;
     try {
-      ({ payload } = await jwtVerify(idToken, this.jwks, {
+      ({ payload } = await jwtVerify(idToken, await this.keys(), {
         issuer: this.config.oidcIssuer,
         audience: this.config.webClientId,
         requiredClaims: ["exp", "iat", "sub", "nonce"],
@@ -141,7 +191,7 @@ export class AuthService {
     return {
       resource: this.config.oidcAudience,
       authorization_servers: [this.config.oidcIssuer],
-      scopes_supported: ["work:read", "work:write"],
+      scopes_supported: ["work:read", "work:write", "work:restructure"],
       bearer_methods_supported: ["header"],
     };
   }
@@ -159,12 +209,16 @@ export function parseCookies(
     header.split(";").flatMap((part) => {
       const index = part.indexOf("=");
       if (index < 0) return [];
-      return [
-        [
-          part.slice(0, index).trim(),
-          decodeURIComponent(part.slice(index + 1).trim()),
-        ],
-      ];
+      try {
+        return [
+          [
+            part.slice(0, index).trim(),
+            decodeURIComponent(part.slice(index + 1).trim()),
+          ],
+        ];
+      } catch {
+        return [];
+      }
     }),
   );
 }

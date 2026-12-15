@@ -1,5 +1,18 @@
+import { createHash, randomBytes } from "node:crypto";
 import type { Prisma, PrismaClient } from "@nodera/db";
+import { idSchema } from "@nodera/contracts";
 import { DomainError } from "./errors.js";
+
+// An issued secret is a new, single-project agent principal. The dedicated
+// issuer keeps bearer digests separate from all OIDC subjects and client IDs.
+export const AGENT_TOKEN_ISSUER = "urn:nodera:agent-token";
+export function agentTokenDigest(token: string) {
+  return createHash("sha256").update(token).digest("hex");
+}
+
+export function generateAgentToken() {
+  return "nodera_" + randomBytes(32).toString("base64url");
+}
 
 export interface Actor {
   id: string;
@@ -24,6 +37,7 @@ export async function resolveProjectAccess(
   actor: Actor,
   projectId: string,
 ): Promise<ProjectAccess> {
+  if (!idSchema.safeParse(projectId).success) throw DomainError.notFound();
   const project = await db.project.findUnique({
     where: { id: projectId },
     select: { id: true, workspaceId: true },
@@ -32,6 +46,7 @@ export async function resolveProjectAccess(
   const memberships = await db.membership.findMany({
     where: {
       principalId: actor.id,
+      principal: { kind: actor.kind, revokedAt: null },
       workspaceId: project.workspaceId,
       OR: [{ projectId: project.id }, { projectId: null, role: "owner" }],
     },

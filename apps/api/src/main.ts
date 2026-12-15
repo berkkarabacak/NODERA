@@ -27,17 +27,20 @@ app.enableCors({
   ],
 });
 app.useGlobalFilters(new HttpFilter());
-app.enableShutdownHooks();
 const url = new URL(config.apiOrigin);
-await app.listen(Number(url.port || 3001), url.hostname);
+await app.listen(
+  Number(process.env.API_BIND_PORT ?? (url.port || 3001)),
+  process.env.API_BIND_HOST ?? url.hostname,
+);
 console.log(`Nodera API listening at ${config.apiOrigin}`);
 
 let closing = false;
 async function close() {
   if (closing) return;
   closing = true;
+  const database = app.get(PrismaClient);
   await app.close();
-  await app.get(PrismaClient).$disconnect();
+  await database.$disconnect();
 }
 process.once("SIGTERM", () => void close().then(() => process.exit(0)));
 process.once("SIGINT", () => void close().then(() => process.exit(0)));

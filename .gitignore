@@ -3,6 +3,12 @@ node_modules/
 dist/
 .env
 .env.local
+.env.*
+!.env.example
+!.env.production.example
+*.dump
+*.pem
+*.key
 artifacts/
 coverage/
 playwright-report/

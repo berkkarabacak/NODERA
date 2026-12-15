@@ -13,9 +13,17 @@ import { AuthMiddleware } from "./auth.middleware.js";
 import { HealthController } from "./health.controller.js";
 import { McpController } from "./mcp.controller.js";
 import { McpService } from "./mcp.service.js";
+import { MembersController } from "./members.controller.js";
+import { TrackingController } from "./tracking.controller.js";
 
 @Module({
-  controllers: [ApiController, HealthController, McpController],
+  controllers: [
+    ApiController,
+    HealthController,
+    McpController,
+    MembersController,
+    TrackingController,
+  ],
   providers: [
     { provide: PrismaClient, useFactory: createDatabase },
     {

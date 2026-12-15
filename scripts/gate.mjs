@@ -30,7 +30,7 @@ const artifacts = path.join(root, "artifacts", "gates", milestone);
 fs.rmSync(artifacts, { recursive: true, force: true });
 fs.mkdirSync(artifacts, { recursive: true });
 const databaseName = `nodera_${milestone.toLowerCase()}_gate`;
-if (!/^nodera_m\d+_gate$/.test(databaseName))
+if (!/^nodera_(?:m\d+|mvp)_gate$/.test(databaseName))
   throw new Error("Unsafe test database name.");
 const baseUrl = new URL(
   process.env.DATABASE_URL ??

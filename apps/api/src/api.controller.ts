@@ -8,6 +8,7 @@ import {
   Post,
   Query,
   Req,
+  UnauthorizedException,
 } from "@nestjs/common";
 import {
   CollaborationService,
@@ -17,6 +18,7 @@ import {
   WorkflowService,
 } from "@nodera/core";
 import { AuthService, type AuthenticatedRequest } from "./auth.js";
+import { validExchange } from "./oidc.js";
 
 @Controller()
 export class ApiController {
@@ -30,9 +32,21 @@ export class ApiController {
   ) {}
 
   @Post("api/v1/auth/oidc")
-  exchangeOidc(@Body() body: { idToken?: string; nonce?: string }) {
-    if (!body.idToken || !body.nonce)
-      return Promise.reject(new Error("idToken and nonce are required."));
+  exchangeOidc(
+    @Body() body: { idToken?: string; nonce?: string },
+    @Req() request: AuthenticatedRequest,
+  ) {
+    if (
+      !body?.idToken ||
+      !body.nonce ||
+      (process.env.NODE_ENV === "production" &&
+        !validExchange(
+          body.idToken,
+          body.nonce,
+          request.header("x-session-exchange"),
+        ))
+    )
+      throw new UnauthorizedException();
     return this.auth.exchangeOidc(body.idToken, body.nonce);
   }
 

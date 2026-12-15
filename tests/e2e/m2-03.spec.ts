@@ -26,6 +26,7 @@ test("M2.03: workflow settings and transitions share API and UI policy", async (
     await page
       .getByRole("link", { name: "Workflow settings", exact: true })
       .click();
+    await page.getByRole("link", { name: "Workflows", exact: true }).click();
     await page.getByLabel("New workflow name").fill("Execution candidate");
     await page
       .getByRole("button", { name: "Create workflow", exact: true })

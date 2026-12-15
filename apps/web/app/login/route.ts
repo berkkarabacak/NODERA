@@ -1,6 +1,7 @@
 import { createHash, createHmac, randomBytes } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { requestOrigin } from "../../lib/origin";
+import { oidcMetadata, sessionSecret } from "@nodera/core/dist/oidc.js";
 
 function sign(value: string, secret: string) {
   return createHmac("sha256", secret).update(value).digest("base64url");
@@ -13,22 +14,21 @@ export async function GET(request: NextRequest) {
   const challenge = createHash("sha256").update(verifier).digest("base64url");
   const origin = requestOrigin(request);
   const requestedReturn = request.nextUrl.searchParams.get("returnTo");
+  const destination = requestedReturn?.startsWith("/")
+    ? URL.parse(requestedReturn, origin)
+    : null;
   const payload = {
     state,
     nonce,
     verifier,
     origin,
     returnTo:
-      requestedReturn?.startsWith("/") && !requestedReturn.startsWith("//")
-        ? requestedReturn
-        : "/projects",
+      destination?.origin === origin ? destination.href : `${origin}/projects`,
   };
   const encoded = Buffer.from(JSON.stringify(payload)).toString("base64url");
-  const transient = `${encoded}.${sign(encoded, process.env.SESSION_SECRET ?? "dev-session-secret-change-me")}`;
-  const authorization = new URL(
-    `${process.env.OIDC_ISSUER ?? "http://127.0.0.1:4010"}/auth`,
-  );
-  authorization.search = new URLSearchParams({
+  const transient = `${encoded}.${sign(encoded, sessionSecret())}`;
+  const authorization = new URL((await oidcMetadata()).authorization_endpoint);
+  const parameters = {
     client_id: process.env.WEB_CLIENT_ID ?? "nodera-web",
     redirect_uri: `${origin}/auth/callback`,
     response_type: "code",
@@ -37,9 +37,15 @@ export async function GET(request: NextRequest) {
     nonce,
     code_challenge: challenge,
     code_challenge_method: "S256",
-    ...(process.env.NODE_ENV === "production" ? {} : { prompt: "login" }),
-  }).toString();
+    ...(process.env.NODE_ENV !== "production" ||
+    request.nextUrl.searchParams.has("loggedOut")
+      ? { prompt: "login" }
+      : {}),
+  };
+  for (const [name, value] of Object.entries(parameters))
+    authorization.searchParams.set(name, value);
   const response = NextResponse.redirect(authorization);
+  response.headers.set("cache-control", "no-store");
   response.cookies.set("nodera_oidc", transient, {
     httpOnly: true,
     sameSite: "lax",

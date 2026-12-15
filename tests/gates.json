@@ -17,5 +17,29 @@
       "tests/e2e/m1.spec.ts",
       "tests/e2e/m1-regressions.spec.ts"
     ]
+  },
+  "MVP": {
+    "unit": [
+      "tests/unit/config.spec.ts",
+      "tests/unit/contracts.spec.ts",
+      "tests/unit/timeline.spec.ts"
+    ],
+    "integration": [
+      "tests/integration/m2-01.spec.ts",
+      "tests/integration/m2-02.spec.ts",
+      "tests/integration/m2-03.spec.ts",
+      "tests/integration/m2-04.spec.ts",
+      "tests/integration/m2-05.spec.ts",
+      "tests/integration/mvp-domain.spec.ts",
+      "tests/integration/mvp-access.spec.ts"
+    ],
+    "e2e": [
+      "tests/e2e/m2-02.spec.ts",
+      "tests/e2e/m2-03.spec.ts",
+      "tests/e2e/m2-04.spec.ts",
+      "tests/e2e/m2-05.spec.ts",
+      "tests/e2e/mvp-access.spec.ts",
+      "tests/e2e/mvp.spec.ts"
+    ]
   }
 }

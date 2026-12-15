@@ -1,0 +1,4 @@
+issuer.nodera.test {
+    tls /certs/tls.crt /certs/tls.key
+    reverse_proxy issuer:8080
+}

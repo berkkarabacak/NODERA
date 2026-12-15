@@ -1,7 +1,10 @@
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 
-export const API_ORIGIN = process.env.API_ORIGIN ?? "http://127.0.0.1:3001";
+export const API_ORIGIN =
+  process.env.API_INTERNAL_ORIGIN ??
+  process.env.API_ORIGIN ??
+  "http://127.0.0.1:3001";
 export const SESSION_COOKIE = "nodera_session";
 
 export async function apiFetch(path: string): Promise<Response> {

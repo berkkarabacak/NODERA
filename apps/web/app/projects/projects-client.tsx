@@ -2,8 +2,19 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { ProjectDto } from "@nodera/contracts";
+
+import {
+  ArrowRight,
+  CalendarClock,
+  CircleSlash,
+  Pencil,
+  Plus,
+  FolderPlus,
+} from "lucide-react";
+import { requestClient, errorMessage, type Summary } from "../../lib/tracker";
+import { usePolling } from "../../components/Work";
 
 export function ProjectsClient({
   initialProjects,
@@ -18,16 +29,56 @@ export function ProjectsClient({
 }) {
   const router = useRouter();
   const [creating, setCreating] = useState(false);
-  const [name, setName] = useState("Mobile launch");
-  const [key, setKey] = useState("APP");
+  const [name, setName] = useState("");
+  const [key, setKey] = useState("");
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
 
+  const [editing, setEditing] = useState<ProjectDto | null>(null);
+  const [projects, setProjects] = useState(initialProjects);
+  const [summaries, setSummaries] = useState<Record<string, Summary>>({});
+  async function refresh() {
+    const entries = await Promise.all(
+      projects.map(async (p) => [
+        p.id,
+        await requestClient({ apiOrigin, csrf })<Summary>(
+          "/api/v1/projects/" + p.id + "/summary",
+        ).catch(() => null),
+      ]),
+    );
+    setSummaries(Object.fromEntries(entries));
+  }
+  useEffect(() => {
+    void refresh();
+  }, [apiOrigin, csrf, projects]);
+  usePolling(refresh, creating, 15000);
+  function open(project: ProjectDto | null) {
+    setEditing(project);
+    setName(project?.name ?? "");
+    setKey(project?.key ?? "");
+    setError("");
+    setCreating(true);
+  }
   async function createProject(event: React.FormEvent) {
     event.preventDefault();
     setPending(true);
     setError("");
     try {
+      if (editing) {
+        const updated = await requestClient({ apiOrigin, csrf })<ProjectDto>(
+          "/api/v1/projects/" + editing.id,
+          { name },
+          "PATCH",
+        );
+        setProjects(
+          projects.map((p) =>
+            p.id === editing.id ? { ...p, name: updated.name } : p,
+          ),
+        );
+        setCreating(false);
+        setPending(false);
+        return;
+      }
       const response = await fetch(
         `${apiOrigin}/api/v1/workspaces/${workspaceId}/projects`,
         {
@@ -42,9 +93,7 @@ export function ProjectsClient({
         throw new Error(body.error?.message ?? "Project creation failed.");
       router.push(`/p/${body.data.id}/tree`);
     } catch (cause) {
-      setError(
-        cause instanceof Error ? cause.message : "Project creation failed.",
-      );
+      setError(errorMessage(cause));
       setPending(false);
     }
   }
@@ -72,6 +121,7 @@ export function ProjectsClient({
             <label htmlFor="project-key">Project key</label>
             <input
               id="project-key"
+              disabled={!!editing}
               value={key}
               onChange={(event) => setKey(event.target.value.toUpperCase())}
               required
@@ -90,7 +140,7 @@ export function ProjectsClient({
           )}
           <div className="actions">
             <button className="button primary" type="submit" disabled={pending}>
-              {pending ? "Creating…" : "Create project"}
+              {pending ? "Saving…" : editing ? "Save name" : "Create project"}
             </button>
             <button
               className="button"
@@ -105,53 +155,104 @@ export function ProjectsClient({
     );
   }
 
-  if (initialProjects.length === 0) {
-    return (
-      <section className="empty-state" data-testid="empty-projects">
-        <span className="empty-icon" aria-hidden="true">
-          ▦
-        </span>
-        <h2>Create your first project</h2>
-        <p>A project brings its work items, members, and agents together.</p>
-        <div>
-          <button
-            className="button primary"
-            onClick={() => setCreating(true)}
-            disabled={!workspaceId}
-          >
-            Create project
-          </button>
-        </div>
-      </section>
-    );
-  }
-
   return (
     <>
-      <div className="toolbar">
-        <span className="muted">
-          {initialProjects.length} project
-          {initialProjects.length === 1 ? "" : "s"}
-        </span>
-        {workspaceId && (
-          <button className="button primary" onClick={() => setCreating(true)}>
+      <div className="view-heading">
+        <h1>Projects</h1>
+        {workspaceId && projects.length > 0 && (
+          <button className="button primary" onClick={() => open(null)}>
+            <Plus size={16} />
             Create project
           </button>
         )}
       </div>
-      <div className="project-list">
-        {initialProjects.map((project) => (
-          <Link
-            className="project-card"
-            href={`/p/${project.id}/tree`}
-            key={project.id}
-          >
-            <span className="project-key">{project.key}</span>
-            <strong>{project.name}</strong>
-            <span className="muted">Open work hierarchy →</span>
-          </Link>
-        ))}
-      </div>
+      {projects.length === 0 ? (
+        <section className="empty-state" data-testid="empty-projects">
+          <span className="empty-icon" aria-hidden>
+            <FolderPlus size={26} />
+          </span>
+          <h2>
+            {workspaceId ? "Create your first project" : "No projects yet"}
+          </h2>
+          <p>
+            {workspaceId
+              ? "Organize work, invite people and connect agents."
+              : "Ask your workspace owner for project access."}
+          </p>
+          {workspaceId && (
+            <div>
+              <button className="button primary" onClick={() => open(null)}>
+                Create project
+              </button>
+            </div>
+          )}
+        </section>
+      ) : (
+        <div className="project-list">
+          {projects.map((p, i) => {
+            const summary = summaries[p.id];
+            return (
+              <article className="project-card" key={p.id}>
+                <div className="split">
+                  <Link className="project-link" href={`/p/${p.id}/tree`}>
+                    <span className={"project-tile tint" + (i % 4)}>
+                      {p.key.slice(0, 2)}
+                    </span>
+                    <span>
+                      <strong>{p.name}</strong>
+                      <small>{p.key}</small>
+                    </span>
+                  </Link>
+                  {p.permissions.canAdminister && (
+                    <button
+                      aria-label={"Rename " + p.name}
+                      title="Rename project"
+                      className="icon-button"
+                      onClick={() => open(p)}
+                    >
+                      <Pencil size={15} />
+                    </button>
+                  )}
+                </div>
+                {summary ? (
+                  <>
+                    <div className="split">
+                      <span className="muted">
+                        {summary.done} of {summary.leaves} tasks done
+                      </span>
+                      <strong>{summary.progress}%</strong>
+                    </div>
+                    <progress
+                      max="100"
+                      value={summary.progress}
+                      aria-label={p.name + " progress"}
+                    />
+                    <div className="count-strip">
+                      <span className={summary.overdue ? "late" : ""}>
+                        <CalendarClock size={14} />
+                        {summary.overdue} overdue
+                      </span>
+                      <span className={summary.blocked ? "blocked" : ""}>
+                        <CircleSlash size={14} />
+                        {summary.blocked} blocked
+                      </span>
+                    </div>
+                  </>
+                ) : (
+                  <p className="muted">
+                    {p.id in summaries
+                      ? "Summary unavailable"
+                      : "Loading progress…"}
+                  </p>
+                )}
+                <Link className="project-open" href={`/p/${p.id}/tree`}>
+                  Open work items <ArrowRight size={14} />
+                </Link>
+              </article>
+            );
+          })}
+        </div>
+      )}
     </>
   );
 }

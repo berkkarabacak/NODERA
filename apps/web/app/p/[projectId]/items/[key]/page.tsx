@@ -47,6 +47,7 @@ export default async function ItemPage({
       actor={session.principal}
       workspace={session.workspaces[0]?.name ?? "Workspace"}
       context={item.key}
+      project={overview.project}
     >
       <Link className="item-key" href={`/p/${projectId}/tree`}>
         ← Back to work items
@@ -63,54 +64,27 @@ export default async function ItemPage({
         ))}
         <span aria-current="page"> / {item.key}</span>
       </nav>
-      <article className="detail-card" style={{ marginTop: 24 }}>
-        <span className="project-key">{item.key}</span>
-        <h1 data-testid="item-detail-title">{item.title}</h1>
-        <dl className="detail-grid">
-          <dt>Parent</dt>
-          <dd data-testid="item-detail-parent">
-            {item.parentKey ?? "Project root"}
-          </dd>
-          <dt>Owner</dt>
-          <dd data-testid="item-detail-owner">{item.createdBy.displayName}</dd>
-          <dt>Created by</dt>
-          <dd data-testid="item-detail-creator">
-            {item.createdBy.displayName}
-            {item.createdBy.kind === "agent" ? " · MCP" : ""}
-          </dd>
-          <dt>Stable UUID</dt>
-          <dd className="item-key">{item.id}</dd>
-        </dl>
-        <ItemDetailsClient
-          key={item.id}
-          projectId={projectId}
-          initialItem={item}
-          initialTransitions={transitionData.transitions}
-          initialCollaboration={collaboration}
-          catalog={catalog}
-          actorId={session.principal.id}
-          canWrite={
-            overview.project.permissions.canWrite &&
-            !overview.project.archivedAt &&
-            !item.archivedAt
-          }
-          canAdminister={
-            overview.project.permissions.canAdminister &&
-            !overview.project.archivedAt &&
-            !item.archivedAt
-          }
-          csrf={session.csrf}
-          apiOrigin={process.env.API_ORIGIN ?? "http://127.0.0.1:3001"}
-        />
-        <div className="actions">
-          <Link className="button" href={`/p/${projectId}/tree`}>
-            View {overview.project.name} hierarchy
-          </Link>
-          <Link className="button" href={`/p/${projectId}/settings`}>
-            Workflow settings
-          </Link>
-        </div>
-      </article>
+      <ItemDetailsClient
+        key={item.id}
+        projectId={projectId}
+        initialItem={item}
+        initialTransitions={transitionData.transitions}
+        initialCollaboration={collaboration}
+        catalog={catalog}
+        actorId={session.principal.id}
+        canWrite={
+          overview.project.permissions.canWrite &&
+          !overview.project.archivedAt &&
+          !item.archivedAt
+        }
+        canAdminister={
+          overview.project.permissions.canAdminister &&
+          !overview.project.archivedAt &&
+          !item.archivedAt
+        }
+        csrf={session.csrf}
+        apiOrigin={process.env.API_ORIGIN ?? "http://127.0.0.1:3001"}
+      />
     </Shell>
   );
 }

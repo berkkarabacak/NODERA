@@ -28,6 +28,9 @@ test("M2.04: typed field settings and nested item editing preserve stable IDs", 
     await page
       .getByRole("link", { name: "Workflow settings", exact: true })
       .click();
+    await page
+      .getByRole("link", { name: "Custom fields", exact: true })
+      .click();
     await page.getByLabel("Field name", { exact: true }).fill("Release note");
     await page.getByTestId("new-field-required").check();
     await page
