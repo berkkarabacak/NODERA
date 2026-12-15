@@ -630,23 +630,31 @@ export class ProjectService {
     const project = await this.db.project.findUniqueOrThrow({
       where: { id: projectId },
     });
-    const [itemCount, rootCount, recentChanges] = await Promise.all([
-      this.db.workItem.count({ where: { projectId, archivedAt: null } }),
-      this.db.workItem.count({
-        where: { projectId, parentId: null, archivedAt: null },
-      }),
-      this.db.auditEvent.findMany({
-        where: { projectId },
-        orderBy: { sequence: "desc" },
-        take: 5,
-        select: {
-          sequence: true,
-          operation: true,
-          itemId: true,
-          createdAt: true,
-        },
-      }),
-    ]);
+    const [itemCount, rootCount, pendingReviews, recentChanges] =
+      await Promise.all([
+        this.db.workItem.count({ where: { projectId, archivedAt: null } }),
+        this.db.workItem.count({
+          where: { projectId, parentId: null, archivedAt: null },
+        }),
+        this.db.workItem.count({
+          where: {
+            projectId,
+            archivedAt: null,
+            status: { category: "review" },
+          },
+        }),
+        this.db.auditEvent.findMany({
+          where: { projectId },
+          orderBy: { sequence: "desc" },
+          take: 5,
+          select: {
+            sequence: true,
+            operation: true,
+            itemId: true,
+            createdAt: true,
+          },
+        }),
+      ]);
     return {
       project: this.dto(
         project,
@@ -654,7 +662,7 @@ export class ProjectService {
         access.canWrite,
         access.canAdminister,
       ),
-      counts: { items: itemCount, roots: rootCount, pendingReviews: 0 },
+      counts: { items: itemCount, roots: rootCount, pendingReviews },
       recentChanges: recentChanges.map((event) => ({
         ...event,
         sequence: event.sequence.toString(),

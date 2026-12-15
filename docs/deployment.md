@@ -53,33 +53,60 @@ Schedule regular PostgreSQL backups and a backup before each upgrade. Use an enc
 ```bash
 set -euo pipefail
 umask 077
-mkdir -p "$HOME/nodera-backups"
-archive="$HOME/nodera-backups/nodera-$(date -u +%Y%m%dT%H%M%SZ).dump"
+backup_dir="$HOME/nodera-backups"
+mkdir -p "$backup_dir"
+filename="nodera-$(date -u +%Y%m%dT%H%M%SZ).dump"
+archive="$backup_dir/$filename"
 nodera exec -T db pg_dump -U nodera_admin -Fc --no-owner --no-acl nodera > "$archive"
 nodera exec -T db pg_restore --list < "$archive" > /dev/null
-sha256sum "$archive" > "$archive.sha256"
+(cd "$backup_dir" && sha256sum "$filename") > "$archive.sha256"
 ```
 
-Restore into a **fresh, isolated Compose project**. Keep the source project and its volumes intact. Use the release and secrets matching the archive, or configure a fresh database password for the isolated target. Run the checks below before routing traffic to it. Choose a new project name for each rehearsal.
+Copy the dump and its `.sha256` file together, keeping their filenames. The checksum records only the filename so it works in another directory or on another host.
+
+### Verify the archive and restore privately
+
+Use a **separate, clean release directory** at the revision matching the backup. Keep the original installation and volumes intact. In the new directory, save the backed-up production settings as `.env.recovery` with mode 600. Use a clean Bash session. Set `archive` below to the actual path on this host.
+
+The commands create a private `.env.production` with a new session secret and a unique, persistent Compose project name. They refuse to overwrite an existing deployment file. Only PostgreSQL and the migration job run during this step.
 
 ```bash
-sha256sum -c "$archive.sha256"
-restore_project="nodera-restore-$(date -u +%Y%m%d%H%M%S)"
-restore_nodera() {
-  docker compose --env-file .env.production -f compose.production.yaml -p "$restore_project" "$@"
+set -euo pipefail
+umask 077
+archive="/recovery/nodera-20261215T120000Z.dump"
+(cd "$(dirname "$archive")" && sha256sum -c "$(basename "$archive").sha256")
+unset COMPOSE_PROJECT_NAME SESSION_SECRET
+restore_project="nodera-restore-$(openssl rand -hex 8)"
+(
+  set -o noclobber
+  {
+    sed -E '/^(COMPOSE_PROJECT_NAME|SESSION_SECRET)=/d' .env.recovery
+    printf '\nCOMPOSE_PROJECT_NAME=%s\nSESSION_SECRET=%s\n' "$restore_project" "$(openssl rand -hex 32)"
+  } > .env.production
+)
+nodera() {
+  docker compose --env-file .env.production -f compose.production.yaml "$@"
 }
-restore_nodera up -d --wait db
-restore_nodera exec -T db pg_restore -U nodera_admin --single-transaction \
+nodera config --quiet
+nodera config --images | grep -Fx "$restore_project-app:local"
+nodera up -d --wait db
+nodera exec -T db pg_restore -U nodera_admin --single-transaction \
   --no-owner --no-acl -d nodera < "$archive"
-restore_nodera build migrate
-restore_nodera run --rm migrate
-restore_nodera exec -T db psql -U nodera_admin -d nodera -v ON_ERROR_STOP=1 \
+nodera build migrate
+nodera run --rm migrate
+nodera exec -T db psql -U nodera_admin -d nodera -v ON_ERROR_STOP=1 \
   -c "SELECT count(*) AS projects FROM project" \
   -c "SELECT count(*) AS items FROM work_item" \
   -c "SELECT count(*) AS owners FROM membership WHERE role='owner'"
 ```
 
-For a rehearsal, stop the isolated project with `restore_nodera down`. For recovery, ensure the previous deployment has stopped accepting writes and released ports 80 and 443. Run `restore_nodera up -d --wait --wait-timeout 240`, repeat the HTTPS, login and issue checks and retain the new project name for subsequent operations. The migration job recreates role grants after restore. Review agent tokens revoked since the backup and rotate the session secret before restoring traffic.
+Check the counts against the snapshot. The migration job recreates the application role and verifies the original owner. For a rehearsal, stop here and run `nodera down` from the recovery directory.
+
+### Cut over to the recovered project
+
+1. Stop writes to the previous installation and release ports 80 and 443 on the recovery host. Account for changes since the snapshot before proceeding. **Restrict HTTPS ingress to recovery operators** at the upstream firewall or load balancer before starting Caddy. The gateway publishes ports immediately. Keep HTTP certificate validation reachable if Caddy needs a new certificate.
+2. From the recovery directory, run `nodera up -d --wait --wait-timeout 240`. Repeat the HTTPS, owner login and issue checks while access is restricted. Review project memberships, roles, agent scopes and tokens against the current access list. Reapply removals and revocations since the snapshot. Rotate restored agent tokens if their status is uncertain. A new session secret invalidates browser sessions only.
+3. Reopen HTTPS to users and agents after those checks pass. Keep the recovery directory and its new `.env.production` as the active deployment. Update backup jobs, service scripts and secret storage to use this directory and the saved `COMPOSE_PROJECT_NAME`. Run all future `nodera` commands there so they select the recovered volumes.
 
 ## Restart, upgrade and rotate secrets
 

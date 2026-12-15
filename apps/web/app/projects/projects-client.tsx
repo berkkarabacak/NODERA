@@ -36,17 +36,22 @@ export function ProjectsClient({
 
   const [editing, setEditing] = useState<ProjectDto | null>(null);
   const [projects, setProjects] = useState(initialProjects);
-  const [summaries, setSummaries] = useState<Record<string, Summary>>({});
+  const [summaries, setSummaries] = useState<Record<string, Summary | null>>(
+    {},
+  );
   async function refresh() {
-    const entries = await Promise.all(
-      projects.map(async (p) => [
-        p.id,
-        await requestClient({ apiOrigin, csrf })<Summary>(
-          "/api/v1/projects/" + p.id + "/summary",
-        ).catch(() => null),
-      ]),
-    );
-    setSummaries(Object.fromEntries(entries));
+    const request = requestClient({ apiOrigin, csrf });
+    const loaded: Record<string, Summary | null> = {};
+    for (let i = 0; i < projects.length; i += 4) {
+      await Promise.all(
+        projects.slice(i, i + 4).map(async (p) => {
+          loaded[p.id] = await request<Summary>(
+            "/api/v1/projects/" + p.id + "/summary",
+          ).catch(() => null);
+        }),
+      );
+      setSummaries({ ...loaded });
+    }
   }
   useEffect(() => {
     void refresh();

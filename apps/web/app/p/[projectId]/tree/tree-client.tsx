@@ -153,7 +153,8 @@ export function TreeClient({
         const parentId = branch === ROOT_BRANCH ? null : branch;
         const limit = Math.max(
           pageSize,
-          items.filter((i) => i.parentId === parentId).length,
+          items.filter((i) => i.parentId === parentId).length +
+            (parentId ? 1 : 0),
         );
         const results: WorkItemDto[] = [];
         let cursor: string | null = null;
@@ -237,12 +238,7 @@ export function TreeClient({
         parent = all.find((i) => i.id === parent)?.parentId ?? "";
       }
       setItems(all);
-      setLoadedBranches(
-        new Set([
-          ROOT_BRANCH,
-          ...all.filter((i) => i.hasChildren).map((i) => i.id),
-        ]),
-      );
+      setLoadedBranches(new Set([ROOT_BRANCH, ...parents]));
       setBranchCursors({});
       setExpanded(parents);
       setMoving(null);

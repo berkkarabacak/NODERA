@@ -34,6 +34,7 @@ export function ProjectView(props: ViewProps & { view: "board" | "roadmap" }) {
   const [workflowId, setWorkflowId] = useState(workflows[0]?.id);
   const [drag, setDrag] = useState<WorkItemDto | null>(null);
   const [message, setMessage] = useState("");
+  const [rejected, setRejected] = useState(false);
   const [error, setError] = useState("");
   const requestId = useRef(0);
   const workflow = workflows.find((w) => w.id === workflowId);
@@ -64,6 +65,7 @@ export function ProjectView(props: ViewProps & { view: "board" | "roadmap" }) {
     if (!canWrite || pending || item.statusId === target) return;
     setPending(true);
     setMessage("");
+    setRejected(false);
     setError("");
     requestId.current++;
     try {
@@ -83,6 +85,7 @@ export function ProjectView(props: ViewProps & { view: "board" | "roadmap" }) {
       setMessage(item.key + " moved to " + result.data.status + ".");
     } catch (e) {
       await refresh();
+      setRejected(true);
       setMessage(errorMessage(e) + " Open " + item.key + " for requirements.");
     } finally {
       setPending(false);
@@ -133,7 +136,7 @@ export function ProjectView(props: ViewProps & { view: "board" | "roadmap" }) {
         </p>
       )}
       {message && (
-        <p className="notice" role="status">
+        <p className={rejected ? "error" : "notice"} role="status">
           {message}
         </p>
       )}

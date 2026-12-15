@@ -253,7 +253,9 @@ export function ItemCollaborationClient({
               <div className="comment-meta">
                 <strong>{comment.author.displayName}</strong>
                 <span>{comment.author.kind}</span>
-                <time dateTime={comment.createdAt}>{comment.createdAt}</time>
+                <time dateTime={comment.createdAt}>
+                  {timestamp(comment.createdAt)}
+                </time>
                 <span data-testid={`comment-version-${comment.id}`}>
                   Version {comment.version}
                 </span>
@@ -427,7 +429,9 @@ export function ItemCollaborationClient({
                 <strong>{event.actor.displayName}</strong>{" "}
                 {activityDescription(event)}
                 <div>
-                  <time dateTime={event.createdAt}>{event.createdAt}</time>
+                  <time dateTime={event.createdAt}>
+                    {timestamp(event.createdAt)}
+                  </time>
                 </div>
               </div>
             </li>
@@ -559,6 +563,19 @@ function MentionSelect({
         Optional; select one or more current project members.
       </span>
     </div>
+  );
+}
+
+function timestamp(date: string) {
+  return (
+    new Date(date).toLocaleString("en-GB", {
+      timeZone: "UTC",
+      day: "numeric",
+      month: "short",
+      year: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+    }) + " UTC"
   );
 }
 

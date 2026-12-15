@@ -19,15 +19,7 @@ export interface SearchPage {
   total: number;
   nextOffset: number | null;
 }
-export interface Summary {
-  total: number;
-  done: number;
-  leaves: number;
-  progress: number;
-  overdue: number;
-  blocked: number;
-  today: string;
-}
+export type { ProjectOverviewDto as Summary } from "@nodera/contracts";
 export function requestClient({ apiOrigin, csrf }: Connection) {
   return async function request<T>(
     path: string,

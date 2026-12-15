@@ -129,7 +129,7 @@ export class McpService {
     tool(
       "get_subtree",
       contracts.getSubtreeSchema,
-      "List ordered children or roots by depth. Pass nextCursor as cursor to continue.",
+      "List ordered roots or a subtree. With parentId the first page includes the parent at depth 0. Pass nextCursor as cursor with unchanged filters to continue.",
       true,
       async (args) => ({ data: await this.workItems.getSubtree(actor, args) }),
     );

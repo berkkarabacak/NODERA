@@ -143,10 +143,14 @@ test("A person plans a release, a scoped MCP agent delivers it, and the person r
     await expect(page.getByTestId("item-detail-status")).toHaveText(
       "In review",
     );
+    expect((await call("get_project_overview")).counts.pendingReviews).toBe(1);
     await expect(page.getByTestId("activity-list")).toContainText(
       "Release assistant",
     );
     await expect(page.getByTestId("claim-owner")).toHaveCount(0);
+    await expect(
+      page.locator(".child-row").filter({ hasText: task.title }),
+    ).toHaveCount(0);
     await button("Edit details").click();
     await page.getByLabel("Due date", { exact: true }).fill("2026-12-22");
     await page
@@ -204,6 +208,7 @@ test("A person plans a release, a scoped MCP agent delivers it, and the person r
     );
     await button("Clear filters").click();
     await button("Expand " + key(1)).click();
+    await button("Load more children under " + key(1)).click();
     await button("Move " + key(3)).click();
     await page
       .getByRole("combobox", { name: "Position" })

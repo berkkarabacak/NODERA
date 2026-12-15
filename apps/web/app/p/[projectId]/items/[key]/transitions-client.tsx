@@ -3,6 +3,24 @@
 import { useState } from "react";
 import type { ItemTransitionDto, WorkItemDto } from "@nodera/contracts";
 
+const labels = {
+  start: "Start work",
+  requestChanges: "Request changes",
+  accept: "Accept result",
+  submit: "Submit for review",
+  reopen: "Reopen",
+};
+
+const reasons: Record<string, string> = {
+  ARCHIVE_STATE_CONFLICT: "Archived items are read-only.",
+  TRANSITION_NOT_ALLOWED: "No direct transition.",
+  REVIEW_REQUIRED: "Report a result first.",
+  CLAIM_CONFLICT: "Claimed by someone else.",
+  FORBIDDEN: "Your role cannot make this change.",
+  REQUIRED_FIELD_MISSING: "Complete the required fields.",
+  DEPENDENCY_BLOCKED: "Resolve blockers first.",
+};
+
 export function ItemTransitionsClient({
   projectId,
   item,
@@ -97,9 +115,6 @@ export function ItemTransitionsClient({
         <dd data-testid="item-detail-version">{item.version}</dd>
       </dl>
       <h2 id="transitions-heading">Change status</h2>
-      {transitions.some((t) => t.reasonCode === "REVIEW_REQUIRED") && (
-        <p className="help">Report a result before submitting for review.</p>
-      )}
       {error && (
         <p className="error" role="alert" data-testid="transition-error">
           {error}
@@ -114,18 +129,23 @@ export function ItemTransitionsClient({
         {transitions.map((choice) => (
           <div className="transition-choice" key={choice.status.id}>
             <div>
-              <strong>{choice.status.name}</strong>
-              <span className="help">
-                {choice.status.category}
-                {choice.action ? ` · ${choice.action}` : " · ordinary"}
-              </span>
+              <strong>
+                {choice.action ? labels[choice.action] : choice.status.name}
+              </strong>
+              {choice.reasonCode && (
+                <details className="help">
+                  <summary>
+                    {reasons[choice.reasonCode] ?? "This move is unavailable."}
+                  </summary>
+                  <code
+                    className="reason-code"
+                    data-testid={`transition-reason-${choice.status.id}`}
+                  >
+                    {choice.reasonCode}
+                  </code>
+                </details>
+              )}
             </div>
-            <span
-              className="reason-code"
-              data-testid={`transition-reason-${choice.status.id}`}
-            >
-              {choice.reasonCode ?? "ALLOWED"}
-            </span>
             <button
               className="button small"
               disabled={!choice.allowed || pending}

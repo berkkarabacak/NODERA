@@ -80,7 +80,8 @@ export function ItemDetailsClient({
         if (cursor) params.set("cursor", cursor);
         const branch: { items: WorkItemDto[]; nextCursor: string | null } =
           await request(root + "/tree?" + params);
-        rows.push(...branch.items);
+        // The first subtree page includes the selected parent as its anchor.
+        rows.push(...branch.items.filter((row) => row.parentId === item.id));
         cursor = branch.nextCursor;
       } while (cursor);
       if (seq !== sequence.current) return;
